@@ -45,7 +45,7 @@
 ### 1. 安装
 
 ```bash
-npx skills add SquirrelSong5/travel-planner-skill
+npx skills add sisyphus87/travel-planner-skill
 ```
 
 安装命令使用 [Skills CLI](https://github.com/vercel-labs/skills)，会识别当前使用的 AI Agent。需要在所有项目中使用时加 `--global`。
@@ -54,7 +54,7 @@ npx skills add SquirrelSong5/travel-planner-skill
 <summary>没有 npx？使用 Git clone</summary>
 
 ```bash
-git clone https://github.com/SquirrelSong5/travel-planner-skill.git travel-planner
+git clone https://github.com/sisyphus87/travel-planner-skill.git travel-planner
 ```
 
 </details>
@@ -102,13 +102,7 @@ git clone https://github.com/SquirrelSong5/travel-planner-skill.git travel-plann
 
 - **网页搜索或浏览器**：查询官方通知、OTA 页面和餐饮攻略，通常由 Agent 自带；
 - **高德地图 MCP**：查询 POI、坐标和路线，见[高德官方接入文档](https://lbs.amap.com/api/mcp-server/gettingstarted)；
-- **小红书 MCP Skill**：补充近期玩法、排队体验和避雷信息。
-
-```bash
-npx skills add autoclaw-cc/xiaohongshu-mcp-skills --skill xiaohongshu
-```
-
-小红书 Skill 还需要配置对应的 MCP 服务并完成用户登录。未配置时仍可使用其他来源生成行程，但不会包含小红书的近期体验信息。配置方法见 [setup-guide.md](references/setup-guide.md)。
+- **共享小红书 MCP**在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后每次调用检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](references/xhs-shared.md)。
 
 <details>
 <summary>本地验证与渲染</summary>

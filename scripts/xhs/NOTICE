@@ -1,0 +1,7 @@
+xiaohongshu-mcp — Copyright 2025 xpzouying, Apache-2.0 (see LICENSE)
+https://github.com/xpzouying/xiaohongshu-mcp/tree/v2.8.0
+Base commit 795641f9ef051d8514b0ded54caf5a1658ce01b2
+Modified for Intel macOS by sisyphus87/travel-planner-skill.
+intel.patch changes browser selection, login and server startup, uses system
+Chrome with temporary profiles, and adds a local integration test.
+xhs_build.py also uses Go 1.26.5 for this exact commit only.

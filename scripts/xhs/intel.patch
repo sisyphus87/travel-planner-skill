@@ -1,0 +1,304 @@
+diff --git a/browser/browser.go b/browser/browser.go
+index 59bbe39..3055c8a 100644
+--- a/browser/browser.go
++++ b/browser/browser.go
+@@ -5,6 +5,7 @@ import (
+ 	"net/url"
+ 	"strings"
+ 
++	"github.com/go-rod/rod"
+ 	"github.com/sirupsen/logrus"
+ 	"github.com/xpzouying/headless_browser"
+ 	"github.com/xpzouying/xiaohongshu-mcp/cookies"
+@@ -19,6 +20,11 @@ type browserConfig struct {
+ 
+ type Option func(*browserConfig)
+ 
++type Browser interface {
++	NewPage() *rod.Page
++	Close()
++}
++
+ // WithProxy 设置代理（http/https/socks5）。空字符串视为不启用。
+ func WithProxy(proxy string) Option {
+ 	return func(c *browserConfig) {
+@@ -47,19 +53,19 @@ func maskProxyCredentials(proxyURL string) string {
+ 	return strings.Replace(proxyURL, u.User.String()+"@", cred+"@", 1)
+ }
+ 
+-func NewBrowser(headless bool, options ...Option) *headless_browser.Browser {
++func NewBrowser(headless bool, options ...Option) Browser {
+ 	cfg := &browserConfig{}
+ 	for _, opt := range options {
+ 		opt(cfg)
+ 	}
+ 
+-	// 只用内置浏览器，没有别的来源。二进制必须显式传给 go-rod，
+-	// 否则 rod 会自行下载一个默认 Chromium：它不是内置浏览器，也不认识下面
+-	// 这些 flag（未知 flag 被静默忽略，日志照样打印 "fingerprint enabled"），
+-	// 属于无声降级。宁可不启动，也不启动一个不对的浏览器。
++	// 显式选择已检查的浏览器，防止 go-rod 自动下载另一套浏览器。
+ 	binPath, err := EnsureBrowser()
+ 	if err != nil {
+-		panic(fmt.Sprintf("内置浏览器不可用，拒绝启动: %v", err))
++		panic(fmt.Sprintf("浏览器不可用: %v", err))
++	}
++	if UsesSystemChrome {
++		return newSystemChrome(binPath, headless, cfg.proxy)
+ 	}
+ 
+ 	opts := []headless_browser.Option{
+diff --git a/browser/browser_download.go b/browser/browser_download.go
+index 1d9173c..c4c91cc 100644
+--- a/browser/browser_download.go
++++ b/browser/browser_download.go
+@@ -66,9 +66,11 @@ func browserCacheDir() (string, error) {
+ 	return filepath.Join(base, "xiaohongshu-mcp", "browser", browserVersion), nil
+ }
+ 
+-// EnsureBrowser 确保本地存在内置浏览器二进制，返回其路径。
+-// 已缓存则直接返回；否则下载 → 校验 SHA256 → 解压。当前平台无预编译二进制时返回 error。
++// EnsureBrowser 返回当前平台可用的浏览器路径。其他平台沿用官方内置浏览器。
+ func EnsureBrowser() (string, error) {
++	if UsesSystemChrome {
++		return systemChromePath()
++	}
+ 	asset, binName, ok := platformAsset()
+ 	if !ok {
+ 		return "", fmt.Errorf("当前平台 %s/%s 无预编译浏览器，暂不支持", runtime.GOOS, runtime.GOARCH)
+diff --git a/browser/system_chrome.go b/browser/system_chrome.go
+new file mode 100644
+index 0000000..7c93e65
+--- /dev/null
++++ b/browser/system_chrome.go
+@@ -0,0 +1,97 @@
++package browser
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"os"
++	"path/filepath"
++	"runtime"
++	"sync"
++	"time"
++
++	"github.com/go-rod/rod"
++	"github.com/go-rod/rod/lib/cdp"
++	"github.com/go-rod/rod/lib/launcher"
++	"github.com/go-rod/rod/lib/proto"
++	"github.com/sirupsen/logrus"
++	"github.com/xpzouying/xiaohongshu-mcp/cookies"
++)
++
++const UsesSystemChrome = runtime.GOOS == "darwin" && runtime.GOARCH == "amd64"
++const defaultChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
++
++func systemChromePath() (string, error) {
++	path := os.Getenv("XHS_SYSTEM_CHROME")
++	if path == "" {
++		path = defaultChromePath
++	}
++	if !filepath.IsAbs(path) {
++		return "", fmt.Errorf("XHS_SYSTEM_CHROME 必须是 Chrome 可执行文件的绝对路径")
++	}
++	info, err := os.Stat(path)
++	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
++		return "", fmt.Errorf("找不到可执行的 Chrome，请检查 %s 或设置 XHS_SYSTEM_CHROME", path)
++	}
++	return path, nil
++}
++
++type systemChrome struct {
++	client   *rod.Browser
++	launcher *launcher.Launcher
++	closed   sync.Once
++}
++
++func newSystemChrome(bin string, headless bool, proxy string) *systemChrome {
++	profile, err := os.MkdirTemp("", "xhs-intel-chrome-")
++	if err != nil {
++		panic(fmt.Errorf("创建 Chrome 临时资料目录: %w", err))
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++	l := launcher.New().Context(ctx).Bin(bin).UserDataDir(profile).
++		HeadlessNew(headless).NoSandbox(false).
++		Delete("disable-features").Delete("disable-site-isolation-trials").
++		Delete("disable-client-side-phishing-detection").Delete("disable-ipc-flooding-protection")
++	if proxy != "" {
++		l.Proxy(proxy)
++	}
++	url, err := l.Launch()
++	if err != nil {
++		_ = os.RemoveAll(profile)
++		panic(fmt.Errorf("启动系统 Chrome: %w", err))
++	}
++	connection, err := cdp.StartWithURL(ctx, url, nil)
++	if err != nil {
++		l.Kill()
++		l.Cleanup()
++		panic(fmt.Errorf("连接系统 Chrome: %w", err))
++	}
++	client := rod.New().Client(connection)
++	if err := client.Connect(); err != nil {
++		l.Kill()
++		l.Cleanup()
++		panic(fmt.Errorf("初始化 Chrome 页面事件: %w", err))
++	}
++	b := &systemChrome{client: client, launcher: l}
++	if raw, err := cookies.NewLoadCookie(cookies.GetCookiesFilePath()).LoadCookies(); err == nil {
++		var saved []*proto.NetworkCookie
++		if err := json.Unmarshal(raw, &saved); err != nil || client.Timeout(5*time.Second).SetCookies(proto.CookiesToParams(saved)) != nil {
++			logrus.Warn("无法载入当前小红书会话，请通过官方登录入口重新登录")
++		}
++	}
++	return b
++}
++
++func (b *systemChrome) NewPage() *rod.Page {
++	return b.client.MustPage()
++}
++
++func (b *systemChrome) Close() {
++	b.closed.Do(func() {
++		if err := b.client.Timeout(5 * time.Second).Close(); err != nil {
++			b.launcher.Kill()
++		}
++		b.launcher.Cleanup()
++	})
++}
+diff --git a/browser/system_chrome_integration_test.go b/browser/system_chrome_integration_test.go
+new file mode 100644
+index 0000000..2ee8586
+--- /dev/null
++++ b/browser/system_chrome_integration_test.go
+@@ -0,0 +1,41 @@
++//go:build integration && darwin && amd64
++
++package browser
++
++import (
++	"errors"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/go-rod/rod/lib/launcher/flags"
++)
++
++func TestSystemChromeLoadsLocalPageAndRemovesProfile(t *testing.T) {
++	bin, err := EnsureBrowser()
++	if err != nil {
++		t.Skip(err)
++	}
++	t.Setenv("COOKIES_PATH", filepath.Join(t.TempDir(), "no-session.json"))
++	pageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		_, _ = w.Write([]byte("<h1>Intel MCP</h1>"))
++	}))
++	defer pageServer.Close()
++	b := newSystemChrome(bin, true, "")
++	t.Cleanup(b.Close)
++	profile := b.launcher.Get(flags.UserDataDir)
++	page := b.NewPage()
++	page.MustNavigate(pageServer.URL)
++	if got := page.MustElement("h1").MustText(); got != "Intel MCP" {
++		t.Fatalf("unexpected page text: %q", got)
++	}
++	if err := page.Close(); err != nil {
++		t.Fatal(err)
++	}
++	b.Close()
++	if _, err := os.Stat(profile); !errors.Is(err, os.ErrNotExist) {
++		t.Fatalf("temporary Chrome profile still present: %v", err)
++	}
++}
+diff --git a/cmd/login/main.go b/cmd/login/main.go
+index 05163e8..a993395 100644
+--- a/cmd/login/main.go
++++ b/cmd/login/main.go
+@@ -16,14 +16,12 @@ import (
+ func main() {
+ 	flag.Parse()
+ 
+-	// 登录的时候，需要界面，所以不能无头模式。
+-	// 登录与后续运行共用同一个 seed：首次登录生成并写入会话文件，之后一直复用。
+-	store := cookies.NewLoadCookie(cookies.GetCookiesFilePath())
+-
+-	b := browser.NewBrowser(false,
+-		browser.WithFingerprintSeed(configs.ResolveFingerprintSeed(store)),
+-		browser.WithProxy(configs.ProxyFromEnv()),
+-	)
++	options := []browser.Option{browser.WithProxy(configs.ProxyFromEnv())}
++	if !browser.UsesSystemChrome {
++		store := cookies.NewLoadCookie(cookies.GetCookiesFilePath())
++		options = append(options, browser.WithFingerprintSeed(configs.ResolveFingerprintSeed(store)))
++	}
++	b := browser.NewBrowser(false, options...)
+ 	defer b.Close()
+ 
+ 	page := b.NewPage()
+diff --git a/main.go b/main.go
+index bbcbb62..4e5b100 100644
+--- a/main.go
++++ b/main.go
+@@ -19,8 +19,12 @@ func main() {
+ 		port     string
+ 		token    string
+ 	)
++	defaultAddress := ":18060"
++	if browser.UsesSystemChrome {
++		defaultAddress = "127.0.0.1:18060"
++	}
+ 	flag.BoolVar(&headless, "headless", true, "是否无头模式")
+-	flag.StringVar(&port, "port", ":18060", "端口")
++	flag.StringVar(&port, "port", defaultAddress, "监听地址")
+ 	flag.StringVar(&token, "token", "", "鉴权 Token，留空则读取 AUTH_TOKEN")
+ 	flag.Parse()
+ 	if token == "" {
+@@ -29,7 +33,7 @@ func main() {
+ 
+ 	logrus.Infof("xiaohongshu-mcp version: %s", version)
+ 
+-	// 只用内置浏览器。启动时就备好，缺它直接退出，不拖到第一个请求才失败。
++	// 启动时确认浏览器可用，避免把缺依赖推迟到第一次请求。
+ 	binPath, err := browser.EnsureBrowser()
+ 	if err != nil {
+ 		logrus.Fatalf("%v", err)
+@@ -39,8 +43,10 @@ func main() {
+ 	configs.InitHeadless(headless)
+ 	// 入口层解析出 seed 和代理，经 configs 透传给浏览器工厂。
+ 	// seed 取值：环境变量 > 会话文件 > 新生成并写回，保证同一账号每次启动一致。
+-	configs.SetFingerprintSeed(configs.ResolveFingerprintSeed(
+-		cookies.NewLoadCookie(cookies.GetCookiesFilePath())))
++	if !browser.UsesSystemChrome {
++		configs.SetFingerprintSeed(configs.ResolveFingerprintSeed(
++			cookies.NewLoadCookie(cookies.GetCookiesFilePath())))
++	}
+ 	configs.SetProxy(configs.ProxyFromEnv())
+ 
+ 	// 初始化服务
+diff --git a/service.go b/service.go
+index d0643ac..958f4f6 100644
+--- a/service.go
++++ b/service.go
+@@ -9,7 +9,6 @@ import (
+ 
+ 	"github.com/go-rod/rod"
+ 	"github.com/sirupsen/logrus"
+-	"github.com/xpzouying/headless_browser"
+ 	"github.com/xpzouying/xiaohongshu-mcp/browser"
+ 	"github.com/xpzouying/xiaohongshu-mcp/configs"
+ 	"github.com/xpzouying/xiaohongshu-mcp/cookies"
+@@ -649,7 +648,7 @@ func (s *XiaohongshuService) ReplyNotification(ctx context.Context, commentID, c
+ 	return xiaohongshu.NewNotificationAction(page).Reply(ctx, commentID, content)
+ }
+ 
+-func newBrowser() *headless_browser.Browser {
++func newBrowser() browser.Browser {
+ 	return browser.NewBrowser(configs.IsHeadless(),
+ 		browser.WithFingerprintSeed(configs.FingerprintSeed()),
+ 		browser.WithProxy(configs.Proxy()),

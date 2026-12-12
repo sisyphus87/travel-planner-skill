@@ -1,0 +1,133 @@
+"""Release selection and isolated Intel build for the travel-planner MCP."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+
+UPSTREAM = "xpzouying/xiaohongshu-mcp"
+PROJECT = "sisyphus87/travel-planner-skill"
+BASE = "v2.8.0"
+COMMIT = "795641f9ef051d8514b0ded54caf5a1658ce01b2"
+INTEL = BASE + "-intel.1"
+PIN = {
+    "xiaohongshu-mcp-darwin-amd64": "e2b0922a1b5747d5bdbdd2894eb81198ef40d2a6bd5771941375908f57d1db66",
+    "xiaohongshu-login-darwin-amd64": "f00c1b301df4ab0611d743b84feeac92c3c538d0a724ce6593288ae74a2607e5",
+}
+PATCH = Path(__file__).resolve().parent / "xhs" / "intel.patch"
+
+
+def version(tag):
+    if not isinstance(tag, str) or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        raise ValueError("expected stable release vX.Y.Z")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def fetch(url, path=None):
+    cmd = ["curl", "-q", "-fsSL", "--proto", "=https", "--connect-timeout", "6",
+           "--max-time", "120" if path else "12"]
+    if path:
+        cmd.extend(["--retry", "1", "-o", str(path)])
+    return sp.check_output(cmd + [url])
+
+
+def latest():
+    data = json.loads(fetch(f"https://api.github.com/repos/{UPSTREAM}/releases/latest"))
+    if data.get("draft") or data.get("prerelease"):
+        raise ValueError("not a stable release")
+    version(data["tag_name"])
+    if not isinstance(data.get("assets"), list):
+        raise ValueError("missing asset list")
+    return data
+
+
+def plan(release, arch, active=None):
+    tag = release["tag_name"]
+    installed = active and active["tag"]
+    if installed and version(tag) < version(installed):
+        return {"action": "none", "latest": tag, "warning": "upstream older than installed"}
+    version(tag)
+    if arch not in ("amd64", "arm64"):
+        raise ValueError("unsupported architecture")
+    assets = {a["name"]: a.get("digest") for a in release["assets"]}
+    names = [f"xiaohongshu-{tool}-darwin-{arch}" for tool in ("mcp", "login")]
+    if names[0] in assets:
+        mode = "official"
+        # A missing login helper does not prevent use of the MCP's login flow.
+        files = {n: assets[n] for n in names if n in assets}
+    elif arch == "amd64":
+        mode = "pinned" if tag == BASE else "build_intel"
+        files = PIN if mode == "pinned" else {}
+    else:
+        raise ValueError("no compatible official Mac release")
+    if installed == tag and (active["mode"] == mode or active["mode"] == "official"
+                             or (mode == "pinned" and active["mode"] == "build_intel")):
+        return {"action": "none", "latest": tag}
+    return {"action": mode, "latest": tag, "files": files,
+            "command": f"python3 scripts/xhs.py upgrade {tag}"}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def download(job, dest):
+    pinned = job["action"] == "pinned"
+    repo, ref = (PROJECT, "xhs-" + INTEL) if pinned else (UPSTREAM, job["latest"])
+    for name, digest in job["files"].items():
+        digest = (digest or "").removeprefix("sha256:")
+        if not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError(f"missing trusted SHA-256 for {name}")
+        path = dest / name
+        fetch(f"https://github.com/{repo}/releases/download/{ref}/{name}", path)
+        if sha(path) != digest:
+            raise ValueError(f"checksum mismatch for {name}")
+        path.chmod(0o700)
+    return INTEL if pinned else ref
+
+
+def build(tag, src, dest, *, resume=False, patch=PATCH):
+    """Keep the isolated checkout on conflicts so the calling agent can port it."""
+    version(tag)
+
+    def run(*cmd):
+        sp.run(cmd, cwd=src, env=env, check=True, timeout=900, stdout=sys.stderr)
+
+    env = {k: os.environ[k] for k in ("HOME", "PATH", "TMPDIR", "GOPATH", "GOCACHE",
+                                     "GOPROXY", "XHS_SYSTEM_CHROME") if k in os.environ}
+    env.update(CGO_ENABLED="0", GOWORK="off", GIT_TERMINAL_PROMPT="0",
+               COOKIES_PATH=str(dest / "no-session.json"))
+    if not resume:
+        sp.run(["git", "clone", "--depth=1", "--branch", tag, "--single-branch",
+                f"https://github.com/{UPSTREAM}.git", str(src)], env=env, check=True, timeout=180)
+    def git(*args):
+        return sp.check_output(["git", *args], cwd=src, env=env, text=True).strip()
+
+    commit = git("rev-parse", "HEAD")
+    if git("remote", "get-url", "origin") != f"https://github.com/{UPSTREAM}.git" or (
+            git("rev-parse", f"refs/tags/{tag}^{{commit}}") != commit or
+            (tag == BASE and commit != COMMIT)):
+        raise ValueError("upstream tag/commit mismatch")
+    if not resume:
+        run("git", "apply", "--check", str(patch))
+        run("git", "apply", str(patch))
+        # Only the exact tested baseline has this toolchain compatibility exception.
+        if commit == COMMIT:
+            mod = src / "go.mod"
+            mod.write_text(mod.read_text().replace("\ngo 1.27.4\n", "\ngo 1.26.5\n"))
+    run("go", "test", "-mod=readonly", "./...")
+    test = "TestSystemChromeLoadsLocalPageAndRemovesProfile"
+    output = sp.check_output(["go", "test", "-mod=readonly", "-tags=integration",
+                              "./browser", "-run", f"^{test}$", "-count=1", "-v"],
+                             cwd=src, env=env, timeout=180, text=True)
+    if f"--- PASS: {test} " not in output:
+        raise RuntimeError("Intel Chrome integration test skipped or missing")
+    ver = tag + "-intel.1"
+    for name, package in (("mcp", "."), ("login", "./cmd/login")):
+        flags = "-s -w" + (" -X main.version=" + ver if name == "mcp" else "")
+        run("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", flags,
+            "-o", str(dest / f"xiaohongshu-{name}-darwin-amd64"), package)
+    (dest / "upstream-commit").write_text(commit + "\n")
+    return ver
