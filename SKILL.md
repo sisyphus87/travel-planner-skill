@@ -1,11 +1,20 @@
 ---
 name: travel-planner
-description: 面向中国大陆行程的旅行规划、行前复核与临场调整 Skill。使用地图、官方渠道、OTA、目的地攻略和餐饮指南等实时信息，生成并校验包含路线、餐饮、预算、预订状态、Plan B 和安全提醒的对话版攻略与响应式单文件 HTML。Use when the user asks to plan, optimize, review, update, recheck, or publish a domestic trip itinerary, including requests based on flight, train, hotel, attraction, restaurant, weather, safety, or route details.
+description: 面向中国大陆行程的旅行规划、行前复核与临场调整 Skill。支持多轮路线取舍、按每日动线选住宿区、OTA 比价与住客差评核查，待用户选定酒店后生成并校验包含路线、餐饮、预算、预订状态、Plan B 和安全提醒的对话版攻略与响应式单文件 HTML。Use when the user asks to plan, optimize, review, update, recheck, or publish a domestic trip itinerary, including requests based on flight, train, hotel, attraction, restaurant, weather, safety, or route details.
 ---
 
 # Travel Planner
 
-把旅行需求变成可执行、可校验、可继续修改的中国大陆行程。每次必须同时交付可独立使用的对话版攻略与本地单文件 HTML；两者同等重要，并由同一份已校验 JSON 生成。只有用户明确希望分享，并确认隐私影响后，才额外发布公开链接。
+把旅行需求变成可执行、可校验、可继续修改的中国大陆行程。路线讨论、补问和酒店清单都是独立的中间答复，不生成成品。定稿时同时交付可独立使用的对话版攻略与本地单文件 HTML；两者同等重要，并由同一份已校验 JSON 生成。公开分享前依用户明确的分享授权确认范围和隐私影响。
+
+## 先判断这轮需要做什么
+
+从用户已给的条件、选择和已订项目接着做，不重复问。单独查价、问路、比选或临场求助就直接处理。完整新行程按下面的顺序推进，可分多轮，以下规则也适用于个人定制版。
+
+1. **补关键偏好**。只合并询问会改变路线或住宿的缺项。节奏未明时让用户选轻松留白、适中或特种兵式多看，问清兴趣和体力限制。住宿先听每间每晚预算、经济/舒适、连锁/民宿、房间与床型、安静等硬要求。已有答案直接用。
+2. **有取舍先选方向**。有限天数存在互斥路线时，简要比较各线的看点、转场时间、体力、季节风险与放弃项，推荐一条并等用户选择。例如云南可比西双版纳雨林与滇西北高原，不能为了全收录硬拼。路线明确就跳过这一问。偏好讨论无需先启动外部服务。
+3. **日程草案 → 住宿区域 → 酒店清单**。实查交通和票务后，先给每日大致行程及住区理由。按 [酒店选择](references/hotel-planning.md) 分段列出具体分店、可比价格和真实住客负评，给稳定编号，问用户各段选哪家。**待选时本轮到此结束**，不替用户定店、不渲染、不发布，回复“便宜点”只更新候选。已订、已指定的住宿沿用。仅用户明确委托代选才可自行选定，说明取舍。无住宿需求跳过。选定不等于已预订。
+4. **定稿**。全部住宿段有决定后再算早晚通勤、补齐餐饮和预算，按 [内部复核](references/plan-checks.md) 检查再交付。只保留原版攻略结构。候选、负评材料、选择历史、执行顺序和检查报告不进入旅客版 JSON、HTML 源码、静态版或 Markdown。
 
 ## 工作原则
 
@@ -16,7 +25,7 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 5. **最少打扰用户。** 先利用已有信息和工具，只询问会实质改变方案的缺项。
 6. **保护隐私。** 不把 API Key 写进 JSON、HTML、URL 或仓库；公开发布前明确提示页面可能暴露城市、日期、酒店和路线。
 7. **不擅自改环境。** 除用户已启用的共享小红书服务及其更新外，不自动安装 MCP、浏览器扩展或 CLI；缺能力时说明影响。
-8. **双输出保持一致。** 对话版攻略与 HTML 必须包含相同的核心行程事实；缺少任一输出、仅返回摘要或链接、两者版本不一致，都不算完成。
+8. **定稿时双输出保持一致。** 对话版攻略与 HTML 必须包含相同的核心行程事实；缺少任一输出、仅返回摘要或链接、两者版本不一致，都不算完成。
 9. **小红书与高德不可降级（个人定制红线）。** 这两类源出现不可用或降级时，**中止产出并提醒用户**，不要用低质替代（网页摘要、记忆、编造）继续——宁可停下恢复能力，也不交付未经核查的内容。
 
 ## 信息源
@@ -37,7 +46,7 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 
 网页搜索、浏览器、WebFetch 和 MCP 是检索方式，不是信息源。用搜索发现页面后，尽量打开原始官方页并记录它；不要把搜索摘要标成官方来源。
 
-## 每次调用先检查共享小红书 MCP
+## 进入实查前检查共享小红书 MCP
 
 在 macOS 上，从当前 `SKILL.md` 所在目录执行 `python3 scripts/xhs.py preflight`，Codex、ZCode 和其他可运行脚本的 Agent 都走相同入口。按 [共享服务与升级](references/xhs-shared.md) 处理 JSON 结果。
 
@@ -57,7 +66,7 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 
 - 有地图工具：查询 POI、坐标和路线。
 - 无地图工具但有合法 API 配置：可用官方 REST 接口。
-- 两者都没有：仍可给出草案，但把路线时长标为待核验，不得标成高德实算。
+- 两者都没有：按个人规范暂停需要地图实查的部分，提示恢复高德能力。
 - 有网页搜索或浏览能力：查询官方页、OTA 和攻略。
 - 某个来源不可用：走合规降级，并在 `source_coverage` 记录状态、替代方法和影响，不伪造已使用痕迹。
 
@@ -74,11 +83,11 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 - 必去/不去、预算、节奏、饮食禁忌、步行能力；
 - 老人、儿童、无障碍、行李和返程缓冲等约束。
 
-信息不足时先做合理假设，并清楚列出。日期或目的地不明确且会改变检索结果时再询问。
+细枝末节可以说明假设。影响路线方向、行程强度或住宿选择的缺项按开头的多轮规则处理。
 
 ### 2. 五源分阶段研究
 
-先用小红书发现目的地分区、近期节奏与风险，再用官方渠道决定候选是否可用；候选收敛后用高德落路线，用美团围绕当日区域找餐厅，最后用 OTA 核对交易与价格。不要让攻略先于官方做最终决定，也不要在区域未确定前搜索大量餐厅。
+先研究目的地与交通可行性。核对已订班次、跨城衔接和末班，再核对官方开放、门票与预约窗口，排出每日草案。用高德估算不同住区的通勤，查 OTA 价格与住客评价，待用户选定后重算实际路线。最后围绕用餐时段和位置筛选餐厅，回查门票、交通、住宿和费用。
 
 交付前回到官方、高德和 OTA 复核最易变化的开放、路线、价格与可售状态。小红书和美团只重查会影响当前选择的体验信号。
 
@@ -98,7 +107,7 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 
 酒店选择与换住判断见 [references/hotel-planning.md](references/hotel-planning.md)，整体编排细节见 [references/planning.md](references/planning.md)。
 
-### 4. 写结构化数据
+### 4. 选择完成后写旅客版数据
 
 以 [references/trip-schema.json](references/trip-schema.json) 为核心结构。至少包含：
 
@@ -116,10 +125,11 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 
 ### 5. 校验并修正
 
-运行：
+由 Agent 按 [内部复核](references/plan-checks.md) 维护独立的 `trip.plan.json`，只根据真实回复登记选择。新行程及增量定稿依次运行以下命令，任一步未通过先修正。用户无需填表。
 
 ```bash
-python scripts/validate.py trip.json --pretty --fail-on-warn
+python3 scripts/check_plan.py trip.json
+python3 scripts/validate.py trip.json --pretty --fail-on-warn
 ```
 
 失败或警告时先修数据，再继续。规则含义见 [references/validation-rules.md](references/validation-rules.md)。此外人工检查用户禁忌、近期临时通知和来源是否真实访问过。
@@ -139,6 +149,7 @@ V12 会阻止缺失或过期的关键复核项。测试历史/未来日期时可
 ```bash
 python scripts/render_markdown.py trip.json -o trip.md
 python scripts/render_html.py assets/template.html trip.json -o trip.html
+python3 scripts/check_plan.py trip.json --html trip.html --markdown trip.md
 ```
 
 对话版必须直接使用 `trip.md` 的内容，不要另写一份可能漂移的攻略。打开 HTML 检查标题、日期、地图、五类信息源覆盖、预订状态、Plan B、安全提醒、行前复核、预算和移动端布局。高德 Web Key 只允许用户在页面内输入并保存到当前设备；不得通过 `?k=` 参数传递。
@@ -184,10 +195,10 @@ python scripts/render_html.py assets/template.html trip.json -o trip.html
 
 用户后续改酒店、日期、航班或 POI 时，不要重做无关部分：
 
-1. 读取现有 JSON；
+1. 读取现有 JSON 与本地决策记录。改日期、换片区或酒店不可用时，只重新比选受影响的住宿段，等用户选定再定稿。现场赶车或临时避险先答当下处置，不等整本重排；
 2. 找出受影响的日期、路线、价格和预订项；
 3. 只重新查询会失效的事实；
-4. 重跑全量校验；
+4. 按内部复核表检查旧值残留和相邻日影响，重跑两项校验；
 5. 重新生成 Markdown 与 HTML；
 6. 直接使用最新 Markdown 作为完整对话版攻略；
 7. 在同一回复中重新交付两种最新输出；
@@ -201,7 +212,7 @@ python scripts/render_html.py assets/template.html trip.json -o trip.html
 
 - **检索红线**：小红书与高德不可降级，降级即中止提醒；善用小红书点点 AI 合集作为输入（见 [references/user-playbook.md](references/user-playbook.md) 与 [references/xhs-research.md](references/xhs-research.md)）。
 - **美食推荐**：每餐 1-2 个就近推荐（小红书甄别 + 高德评分双核），早餐"合适且近"才推，景区内可不推（见 [references/meal-recommendations.md](references/meal-recommendations.md)）。
-- **双版本交付（强制）**：每次交付同时产出交互版与静态展开版，各按其版式规范——交互版（行动清单 + 攻略穿插 + 亮色锁定 + 隐藏行程信息悬浮按钮 + **发布 GitHub Pages 并返回验证链接**）与静态展开版（零 JS、节点全带 📍导航、只留每日行程 + 预算），版式基准、Pages 发布流程与工程纪律（改前归档、断言先行、fresh read、火车段入车站 POI）见 [references/user-playbook.md](references/user-playbook.md)。
+- **双版本交付（强制）**：仅最终交付时同时产出交互版与静态展开版，各按其版式规范——交互版（行动清单 + 攻略穿插 + 亮色锁定 + 隐藏行程信息悬浮按钮 + **在已授权的分享范围内发布 GitHub Pages 并返回验证链接**）与静态展开版（零 JS、节点全带 📍导航、只留每日行程 + 预算），版式基准、Pages 发布流程与工程纪律（改前归档、断言先行、fresh read、火车段入车站 POI）见 [references/user-playbook.md](references/user-playbook.md)。
 
 ## 资源索引
 

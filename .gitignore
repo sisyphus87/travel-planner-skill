@@ -24,3 +24,6 @@ cookies.json
 # Python
 __pycache__/
 *.pyc
+
+# 私有选店、偏好与复核记录
+*.plan.json

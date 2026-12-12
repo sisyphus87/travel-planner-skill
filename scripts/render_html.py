@@ -15,10 +15,13 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+from check_plan import guard, public_only
+
 from trip_slug import trip_paths
 
 
 def inject_trip_data(html: str, trip: dict) -> str:
+    public_only(trip)
     start_marker = "// TRIP_DATA_START"
     end_marker = "// TRIP_DATA_END"
     start = html.find(start_marker)
@@ -92,6 +95,10 @@ def main() -> int:
 
     html = args.template.read_text(encoding="utf-8")
     trip = json.loads(args.trip_json.read_text(encoding="utf-8"))
+    try:
+        guard(args.trip_json, trip)
+    except ValueError as exc:
+        ap.error(str(exc))
     out = inject_trip_data(html, trip)
 
     if args.auto_dir:

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from check_plan import guard, public_only
+
 
 PRIORITY_LABELS = {"must": "必须", "recommended": "建议", "optional": "可选"}
 STATUS_LABELS = {
@@ -139,6 +141,7 @@ def _plan_b_items(value: Any) -> list[dict[str, Any]]:
 
 def render_trip_markdown(trip: dict[str, Any]) -> str:
     """渲染完整攻略；HTML 和本文本必须消费同一份 trip 数据。"""
+    public_only(trip)
     lines: list[str] = []
     trip_name = _md_text(trip.get("trip_name") or "旅行攻略")
     lines.append(f"# {trip_name}")
@@ -330,6 +333,10 @@ def main() -> int:
     args = parser.parse_args()
 
     trip = json.loads(args.trip_json.read_text(encoding="utf-8"))
+    try:
+        guard(args.trip_json, trip)
+    except ValueError as exc:
+        ap.error(str(exc))
     rendered = render_trip_markdown(trip)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
