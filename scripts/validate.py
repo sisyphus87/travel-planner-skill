@@ -119,7 +119,8 @@ V8_ALLOWED_SOURCES = {"amap-mcp", "amap-rest-api"}
 V9_TOO_FAST_RATIO = 0.55  # duration_min < 粗算×55% → 疑似未跑高德 / 时间造假
 
 # V10 价格溯源（v2.1.0）
-V10_ALLOWED_SOURCES = frozenset({
+OTA_PRICE_SOURCES = frozenset({"fliggy-api", "meituan-api", "ctrip-api", "tongcheng-api"})
+V10_ALLOWED_SOURCES = OTA_PRICE_SOURCES | frozenset({
     "amap-mcp", "amap-rest-api", "official-site",
     "ctrip-webfetch", "meituan-webfetch", "computed",
 })
@@ -435,8 +436,8 @@ def check_v2(day: dict[str, Any]) -> dict[str, Any]:
         if a is None or b is None:
             continue
         mode = pois[i].get("next_mode", "transit")  # 默认公交
-        if mode == "train":
-            continue  # 铁路段按时刻表固定，直线粗算不适用，不计入通勤占比
+        if mode == "train" or (mode == "flight" and pois[i].get("service_no") and pois[i].get("source_ref")):
+            continue  # 班次不适用市区通勤速度，另核时刻、进站和中转余量
         cm = commute_minutes(a, b, mode)
         total_commute += cm
         if cm > worst_seg:
@@ -890,6 +891,19 @@ def _valid_price_field(obj: Any, label: str) -> str | None:
         return f"{label} source 缺失或禁止（{src!r}）"
     if src not in V10_ALLOWED_SOURCES:
         return f"{label} source 不在白名单：{src}"
+    if src in OTA_PRICE_SOURCES:
+        if obj.get("quote_scope") != "verified" or not str(obj.get("source_ref") or "").strip():
+            return f"{label} 需可回查的同条件报价，禁止将参考起价或打码价计为实付"
+        try:
+            checked = datetime.fromisoformat(str(obj.get("checked_at")).replace("Z", "+00:00"))
+            if checked.tzinfo is None:
+                raise ValueError()
+        except ValueError:
+            return f"{label} 缺有效的带时区查询时间"
+        for name in ("min", "max", "total_min", "total_max"):
+            n = obj.get(name)
+            if n is not None and (type(n) not in (float, int) or not math.isfinite(n) or n < 0):
+                return f"{label} 价格须为非负数字"
     unit = obj.get("unit")
     if unit == "free":
         return None
@@ -977,10 +991,24 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
                 else:
                     _add_price(main.get("price"))
 
-    _add_price((trip.get("hotel") or {}).get("price"))
-    for pb in trip.get("prebook") or []:
-        if isinstance(pb, dict) and "机票" in (pb.get("item") or ""):
-            _add_price(pb.get("price"))
+    hotel_price = (trip.get("hotel") or {}).get("price")
+    if isinstance(hotel_price, dict) and hotel_price.get("source") in OTA_PRICE_SOURCES:
+        err = _valid_price_field(hotel_price, "hotel.price")
+        if err:
+            errors.append(err)
+            hotel_price = None
+    _add_price(hotel_price)
+    for i, pb in enumerate(trip.get("prebook") or []):
+        if not isinstance(pb, dict):
+            continue
+        price = pb.get("price")
+        if isinstance(price, dict) and price.get("source") in OTA_PRICE_SOURCES:
+            err = _valid_price_field(price, f"prebook[{i}].price")
+            if err:
+                errors.append(err)
+                continue
+        if "机票" in (pb.get("item") or ""):
+            _add_price(price)
 
     bs = trip.get("budget_summary")
     if isinstance(bs, dict) and bs.get("total_min") is not None:
