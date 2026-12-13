@@ -1,153 +1,100 @@
-<div align="center">
+# Travel Planner · 国内自由行规划
 
-# travel-planner
+给 Codex、ZCode 等 AI Agent 使用的旅行规划 Skill。你可以从一句「想去云南玩六天」开始。先选路线，再看住哪儿、哪家酒店值得加钱。等你选好，Agent 会把每天的车次、门票、餐馆和预算排进路书，生成手机交互版和方便家人阅读的静态版。
 
-**把实时旅行信息整理成真正能出门照着走的攻略**
+[安装与配置](#安装与配置) · [酒店怎么选](#酒店怎么选) · [交通与吃饭](#交通与吃饭) · [定稿与改行程](#定稿与改行程)
 
-[![CI](https://github.com/SquirrelSong5/travel-planner-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/SquirrelSong5/travel-planner-skill/actions/workflows/validate.yml)
-[![GitHub stars](https://img.shields.io/github/stars/SquirrelSong5/travel-planner-skill?style=flat)](https://github.com/SquirrelSong5/travel-planner-skill/stargazers)
-[![Install with npx](https://img.shields.io/badge/install-npx%20skills%20add-CB3837?logo=npm)](#快速开始)
-[![Version](https://img.shields.io/badge/version-3.3.0-blue.svg)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+## 试着这样聊
 
-[在线预览](https://squirrelsong5.github.io/travel-plans/chengdu-2026-09-18.html) ·
-[快速开始](#快速开始) ·
-[信息源](#五个信息源怎么分工) ·
-[完整文档](#完整文档)
+> **你**　带爸妈去云南玩六天，想轻松一点。西双版纳的雨林和大理、丽江的高原风景都喜欢，怎么选？
 
-</div>
+Agent 会先问清出发地、日期和体力限制，再比较两条路线的转场时间、海拔、步行强度，以及各自要放弃的体验。选定方向后才开始排每天的行程。
 
-> **本仓库是个人定制 fork**（基于上游 [SquirrelSong5/travel-planner-skill](https://github.com/SquirrelSong5/travel-planner-skill) v3.3.0）。定制差异见 [references/user-playbook.md](references/user-playbook.md)，要点：
-> ① **小红书与高德不可降级**——任一不可用即中止并提醒，不用低质替代继续；
-> ② 共享 MCP 调用小红书**点点 AI** 汇总目的地、美食与接驳线索，入围候选必查原帖和评论。火车、航班查 OTA 与运营方，市内看高德，专线和拼车经验看小红书；
-> ③ **美食推荐规范**：每餐 1-2 个就近推荐（小红书甄别广告+评论区信息 + 高德评分/人均/距离双核落店），早餐"合适且近"才推、景区内可不推；
-> ④ **双版本交付版式**：交互版（行动清单+攻略穿插+亮色锁定）与静态展开版（零 JS、时间线节点全带 📍高德导航、只留每日行程+预算）。
+> **你**　选雨林线。想少换酒店，每晚 400 元以内，双床房，最怕晚上吵。
 
-`travel-planner` 是一个可安装到 Codex、Claude Code、Cursor 等 AI Agent 的中国大陆旅行规划 Skill。安装后，只需告诉 AI 目的地、日期、人数、预算和偏好，它就会调研最新信息、编排每日路线，并生成一份可以直接使用的旅行攻略。
+Agent 会根据每天第一站和最后一站圈出合适的住区，列出具体分店、房价和住客反复提到的问题。**这轮停在酒店清单，等你选。**
 
-一份行程会同时提供两种形式：
+> **你**　第二家离夜市太近，换一家安静的。最后一天的航班提前了两小时，帮我看看上午还能去哪儿。
 
-- **对话版攻略**：完整内容直接显示在聊天中；
-- **行程网页**：响应式单文件 HTML，可在手机上查看、离线保存或分享给同行人。
+保留已选安排，只重筛受影响的酒店。从新航班的起飞时间倒推取行李、去机场和安检要留多久，再决定上午的景点要不要删。
 
-## 为什么使用
+## 酒店怎么选
 
-- **信息更可靠**：查询近期开放时间、票价、预约规则、交通和价格，并保留来源与核对时间；
-- **路线能执行**：围绕每天的主要区域排线，计算地点之间的通勤时间，兼顾酒店往返与返程缓冲；
-- **准备更完整**：统一整理餐厅、预算、待订事项、雨天备选和与同行人有关的安全提醒；
-- **方便继续修改**：更换酒店、航班或景点后，重新核对受影响的路线和费用；
-- **多端阅读**：同一份行程同时生成对话版和适合手机浏览的 HTML。
+每段连续住宿通常给 **2–4 家**候选。已订或指定的酒店直接沿用，也可以明确让 Agent 代选。选中酒店不会触发预订或付款。
 
-适合规划多日旅行、优化已有路线、出发前复核信息，以及行程临时变化后的调整。
+| 你关心的事 | Agent 怎么查 |
+| --- | --- |
+| 住市中心，还是住车站旁？ | 用高德比较到首站、从末站回酒店和往返车站的耗时。换酒店还要算上退房、寄存和搬行李的时间。 |
+| 同一家店，哪边订划算？ | 查飞猪、携程问道、美团酒旅、同程程心。对齐分店、日期、人数、间数、房型、床型、早餐和退改条件，再比含税总价。起价、参考价和脱敏价单列。 |
+| 高分酒店会不会很吵？ | 打开具体分店的住客点评，优先读近期中差评和追评。区分个别抱怨、多位住客反复提到的问题，以及整改后的反馈。 |
 
-## 国内 OTA 接入
+例如，临街房反复有人提到夜市噪声，背街房却没出现同类反馈，选房时就值得单独确认朝向。若平台只显示差评数量，清单会注明「负评未核实」。查价授权和查看点评可能需要分别登录。
 
-支持飞猪、携程问道、美团酒旅、同程程心查酒店、火车、机票和景点门票。两端共用本机私有配置，仓库不含凭据。先运行 `python3 scripts/ota.py status` 查看缺项，再按[配置与查询说明](references/domestic-ota.md) 注入凭据。授权失效时只更新对应平台。
+[住区与分店选择](references/hotel-planning.md) · [四平台查询与比价](references/domestic-ota.md)
 
-## 快速开始
+## 交通与吃饭
 
-### 1. 安装
+### 怎么坐车
+
+- **火车和飞机**用国内旅行平台查班次、换乘和价格，再向 12306 或航司核对售票状态和规则。
+- **公交、地铁和步行**用高德算路线与耗时，运营方确认首末班和临时调整。
+- **景区直通车、旅游专线和县际班车**先从小红书找线路别名和上车点，再向车站、景区或运营方核实班次与票价。拼车体验、集合点变动和容易走错的出口重点看乘客原帖与评论。
+
+### 顺路吃什么
+
+假设午饭前正好逛到昆明翠湖，Agent 会让小红书点点 AI 汇总附近云南菜馆，按分店去重，标出疑似推广、食客分歧和替代选择。如果当前版本没有点点工具，Agent 会直接搜索笔记。入围店还要查多篇独立实访笔记，**评论区必看**。点点只给了店名或标题时，就按这些线索回查原帖。
+
+再用高德核对具体分店、评分、人均、营业时间和绕路成本。每餐通常留一家主推、至多一家备选。早餐只推荐够近且赶得上的店，景区内可以自理。
+
+[点点查询示例](references/xhs-research.md) · [美食、接驳和片区三套提示词](scripts/xhs_prompts.py) · [餐厅筛选规则](references/meal-recommendations.md)
+
+## 定稿与改行程
+
+| 拿到什么 | 怎么用 |
+| --- | --- |
+| 对话版攻略 · `trip.md` | 在聊天里直接看完整日程、交通、预约、预算和天气备选方案。 |
+| 交互版 · `trip.html` | 在手机上按天切换，勾选待办，沿时间线看攻略和导航。 |
+| 静态展开版 · `offline_flat.html` | 适合发给家人。每日行程和预算全部展开，手机文件预览器禁用脚本也能读。 |
+| 行程数据 · `trip.json` | 留作下一次调整的底稿。换酒店、改车次或遇到闭馆时，可以从这里接着改。 |
+
+定稿前会检查漏住或重复入住、门票日期错位、餐厅分店混淆、通勤时间冲突和重复计费。酒店候选、差评材料和选择记录保存在本机工作文件 `trip.plan.json`，不放进给同行人的网页。
+
+出发前可以再说「帮我复核明天的行程」。Agent 会重查天气预警、临时闭馆、预约和末班车。复核由对话触发。需要公开链接时，先确认分享范围，尤其留意日期和住宿位置。
+
+[定稿检查](references/plan-checks.md) · [行前复核](references/recheck-and-safety.md) · [本地渲染示例](examples/README.md)
+
+## 安装与配置
+
+使用支持 Skill、联网和本地脚本的 Agent，准备 Python 3.10+。下面的命令通过 Skills CLI 安装。
 
 ```bash
 npx skills add sisyphus87/travel-planner-skill
 ```
 
-安装命令使用 [Skills CLI](https://github.com/vercel-labs/skills)，会识别当前使用的 AI Agent。需要在所有项目中使用时加 `--global`。
+也可以把仓库克隆到客户端的技能目录。安装后确认 Agent 能发现 [SKILL.md](SKILL.md)。下面的命令均在该文件所在目录执行。
 
-<details>
-<summary>没有 npx？使用 Git clone</summary>
-
-```bash
-git clone https://github.com/sisyphus87/travel-planner-skill.git travel-planner
-```
-
-</details>
-
-### 2. 直接描述行程
-
-```text
-帮我规划成都 3 天 2 晚，2 个人，住春熙路，
-想看熊猫、吃川菜，最后一天 18:00 的航班。
-```
-
-已有方案也可以继续修改：
-
-```text
-把第二天晚餐换到宽窄巷子附近，只重新核对受影响的路线和预算。
-```
-
-## 先选路线，再选住宿
-
-行程可以分几轮完成。重要偏好缺失时先补问，时间不够兼顾多条线路时先对比取舍。按每日行程推荐住区，列出各家酒店的交通、同条件报价和住客负评，等你选中再精排。已订住宿直接沿用，也可以明确委托代选。研究过程只在对话和本地工作文件中保留。
-
-## 定稿会得到什么
-
-| 交付物 | 用途 |
-| --- | --- |
-| 对话版攻略 | 直接阅读完整日程、交通、餐饮、预算、预约和 Plan B |
-| `trip.html` | 手机查看、离线保存和分享 |
-| `trip.json` | 保存结构化行程，方便后续继续修改 |
-
-需要在线分享时，直接告诉 AI“把行程部署到线上”。travel-planner 自带部署引导，会根据当前环境推荐 GitHub Pages、Cloudflare Pages、Netlify 或 Vercel 等托管方式，并协助生成可直接访问的网页链接。
-
-## 五个信息源怎么分工
-
-完整多日攻略默认逐一尝试 5 类来源，但每个平台只做自己擅长的事：
-
-| 阶段 | 信息源 | 主要用途 |
-| --- | --- | --- |
-| 发现 | 小红书 | 近期玩法、分区、排队和踩雷信号 |
-| 确认 | 官方与运营方 | 开放、预约、票务、临时通知和交通规则 |
-| 落线 | 高德地图 | POI、坐标、顺路程度和通勤时间 |
-| 餐饮 | 美团攻略 | 按区域、菜系、预算和场景建立餐厅候选 |
-| 交易 | 携程等国内 OTA | 酒店、交通、门票的价格和可订状态 |
-
-交付前会再次核对开放状态、主要路线和可订价格。攻略中会显示各类来源的使用状态和核对时间；不同来源发生冲突时，以最新官方信息为准。
-
-## 推荐能力
-
-若希望获取更完整的实时数据，建议让 AI Agent 具备以下能力：
-
-- **网页搜索或浏览器**：查询官方通知、OTA 页面和餐饮攻略，通常由 Agent 自带；
-- **高德地图 MCP**：查询 POI、坐标和路线，见[高德官方接入文档](https://lbs.amap.com/api/mcp-server/gettingstarted)；
-- **共享小红书 MCP**在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后进入实查前检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](references/xhs-shared.md)。
-
-<details>
-<summary>本地验证与渲染</summary>
-
-只需要 Python 3.10+，不需要第三方 Python 包。
+### 1. 配置高德与旅行平台
 
 ```bash
-python -m unittest discover -s tests -v
-python scripts/validate.py examples/chengdu-2026-09-18.json --pretty --fail-on-warn --as-of 2026-08-24
-python scripts/render_markdown.py examples/chengdu-2026-09-18.json -o /tmp/trip.md
-python scripts/render_html.py assets/template.html examples/chengdu-2026-09-18.json -o /tmp/trip.html
+python3 scripts/ota.py status
+python3 scripts/ota.py set-key amap
 ```
 
-</details>
+按[平台授权说明](references/domestic-ota.md)逐个配置所需渠道。飞猪另需 Node.js 18+ 和 FlyAI。高德 Web 服务和旅行平台的凭据保存在本机 `~/.travel-planner/config`，请在终端输入密钥。网页内的高德地图另用 JS 密钥。`status` 只检查本地配置，授权是否有效要以实际查询为准。
 
-## 完整文档
+### 2. 在 Mac 上启用共享小红书服务
 
-| 文档 | 内容 |
-| --- | --- |
-| [SKILL.md](SKILL.md) | Agent 主工作流 |
-| [data-sources.md](references/data-sources.md) | 五类来源、证据优先级与降级 |
-| [planning.md](references/planning.md) | 行程编排方法 |
-| [validation-rules.md](references/validation-rules.md) | V0–V13 校验规则 |
-| [recheck-and-safety.md](references/recheck-and-safety.md) | 行前复核、临场调整与安全提醒 |
+```bash
+python3 scripts/xhs.py enable
+python3 scripts/xhs.py preflight
+```
 
-## Star History
+同一台 Mac、同一系统用户下，Codex 和 ZCode 可共用服务和登录状态。首次登录和安全验证由本人完成。Intel Mac 使用本机 Chrome，进入实查前会检查新版，缺少适配包时可由 Agent 从源码构建。详见[安装、更新与回退](references/xhs-shared.md)。
 
-<a href="https://www.star-history.com/?repos=SquirrelSong5%2Ftravel-planner-skill&amp;type=date&amp;legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=SquirrelSong5/travel-planner-skill&amp;type=date&amp;theme=dark&amp;legend=top-left&amp;sealed_token=yxquobHVTFQOm7Se2jFWumGmpTOtOrFIqLns343P0XPGTdhjzEiMJ8_S1dYDMxOyyr6yPTgWsZ5vldXHNm52XFHfobpDDrdZ5NBgMeLwAdCoGd26NcGw4PgqcfB06k4WitF_UoO8R4c5bxbUEwofmXxxr5DbCahXEoKNM3jAt7KsZzAQbIaKsulWJxGi" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=SquirrelSong5/travel-planner-skill&amp;type=date&amp;legend=top-left&amp;sealed_token=yxquobHVTFQOm7Se2jFWumGmpTOtOrFIqLns343P0XPGTdhjzEiMJ8_S1dYDMxOyyr6yPTgWsZ5vldXHNm52XFHfobpDDrdZ5NBgMeLwAdCoGd26NcGw4PgqcfB06k4WitF_UoO8R4c5bxbUEwofmXxxr5DbCahXEoKNM3jAt7KsZzAQbIaKsulWJxGi" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=SquirrelSong5/travel-planner-skill&amp;type=date&amp;legend=top-left&amp;sealed_token=yxquobHVTFQOm7Se2jFWumGmpTOtOrFIqLns343P0XPGTdhjzEiMJ8_S1dYDMxOyyr6yPTgWsZ5vldXHNm52XFHfobpDDrdZ5NBgMeLwAdCoGd26NcGw4PgqcfB06k4WitF_UoO8R4c5bxbUEwofmXxxr5DbCahXEoKNM3jAt7KsZzAQbIaKsulWJxGi" />
-  </picture>
-</a>
+预检列出 `ask_diandian` 时可直接调用点点。提问可能留在小红书对话历史里，只发送公开的旅行需求。
 
-如果它帮你省下了做攻略和反复核对的时间，欢迎点一个 [Star](https://github.com/SquirrelSong5/travel-planner-skill)。问题和真实旅行场景可以提交到 [Issues](https://github.com/SquirrelSong5/travel-planner-skill/issues)。
+> **实查要求**　讨论路线偏好可以先开始。完整攻略需要高德与小红书都能正常查询。任一不可用时，Agent 会暂停并说明缺项。单个旅行平台缺少授权时，其他可用渠道仍可继续查询。
 
-## License
+## 许可
 
-[MIT](LICENSE)
+[Travel Planner · MIT](LICENSE) · [小红书 MCP · Apache 2.0](scripts/xhs/LICENSE) · [MCP 修改说明](scripts/xhs/NOTICE)
