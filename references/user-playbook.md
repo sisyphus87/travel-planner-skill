@@ -22,7 +22,16 @@
 
 ### 交互版 trip.html（爸妈/本人手机用，可含 JS）
 
-管线：`render_markdown → render_html（assets/template.html）→ 项目层注入（清单/攻略/亮色）→ 校验部署`。
+管线：`render_markdown → render_html（assets/template.html）→ 项目层注入（清单/攻略）→ style_guide → 校验`。
+
+新版排版由 `assets/guide.css` 和 `assets/landscape.svg` 统一维护。`render_html.py` 会自动内联，交付时无需附带样式表或图片。项目层完成清单、笔记注入后，以及静态展开版生成后，用以下命令统一样式。只给已有攻略换肤时直接使用原稿，不重跑旅程规划。脚本会替换旧版 `zx-light`、`zx-force-light` 全局配色层。不要重新追加旧的全局强制色。
+
+```sh
+python3 scripts/style_guide.py trip.html -o styled/trip.html
+python3 scripts/style_guide.py offline_flat.html -o styled/offline_flat.html
+```
+
+保留原件，校验上面输出的版本。核对各天的地点、导航链接、行动清单、笔记、费用和地图状态。换肤不会补建原稿中不存在的组件，也不改变发布权限。
 
 - hero 区：标题 + 日期行；**不放 summary 总览段**（用户 2026-10-13 指示删除）。
 - **隐藏「行程信息」悬浮按钮**（`.drawer-toggle`，模板已内置 `button.drawer-toggle{display:none!important}`）——手机端占位置，行程信息由每日清单承载（用户 2026-10-13 指示）。

@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from check_plan import guard, public_only
 
+from style_guide import LINK, style_guide
 from trip_slug import trip_paths
 
 
@@ -73,7 +74,7 @@ def inject_trip_data(html: str, trip: dict) -> str:
     if dr:
         title = f"{title} · {dr}"
     html = re.sub(r"<title>[^<]*</title>", f"<title>{text(title)}</title>", html, count=1)
-    return html
+    return style_guide(html) if LINK in html else html
 
 
 def main() -> int:

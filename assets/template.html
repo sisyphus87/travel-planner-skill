@@ -1280,6 +1280,7 @@
       #map { display: none; }
     }
   </style>
+  <link rel="stylesheet" href="guide.css">
 </head>
 <body>
 
@@ -2765,7 +2766,7 @@
         document.getElementById('day-panel').innerHTML = `
           <article class="day-card">
             <header>
-              <h3>Day ${esc(d.day)} · ${esc(d.date)} (${esc(d.weekday)}) · ${esc(d.region)}</h3>
+              <h3><span class="guide-date">Day ${esc(d.day)} · ${esc(d.date)}${d.weekday ? ' (' + esc(d.weekday) + ')' : ''}</span>${esc(d.region)}</h3>
               <div class="day-header-actions">
                 ${dayRouteBtn}
                 <span class="weather">${esc(d.weather_emoji || '')} ${esc(d.weather || '')}</span>

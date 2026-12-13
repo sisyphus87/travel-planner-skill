@@ -152,6 +152,8 @@ python scripts/render_html.py assets/template.html trip.json -o trip.html
 python3 scripts/check_plan.py trip.json --html trip.html --markdown trip.md
 ```
 
+交互版默认内联山水插图和亮色样式。旧稿换肤、生成静态展开版或项目层注入清单后，按[个人交付配方](references/user-playbook.md)使用 `python3 scripts/style_guide.py 原稿.html -o 新版.html`，保留原文件和全部已有组件。只调整审美时无需重排行程、更新报价或发布。
+
 对话版必须直接使用 `trip.md` 的内容，不要另写一份可能漂移的攻略。打开 HTML 检查标题、日期、地图、五类信息源覆盖、预订状态、Plan B、安全提醒、行前复核、预算和移动端布局。高德 Web Key 只允许用户在页面内输入并保存到当前设备；不得通过 `?k=` 参数传递。
 
 ### 7. 生成对话版攻略
