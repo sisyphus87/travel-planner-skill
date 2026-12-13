@@ -1,7 +1,9 @@
 from pathlib import Path
 import sys
 import unittest
-from xml.etree import ElementTree
+import tempfile
+import json
+import base64
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -21,9 +23,34 @@ class GuideStyleTests(unittest.TestCase):
         self.assertIn('class="guide-area"', page)
         self.assertNotIn('href="guide.css"', page)
         self.assertNotIn('url("landscape.svg")', page)
-        self.assertEqual(page.count("data:image/svg+xml;base64,"), 1)
-        ElementTree.parse(ROOT / "assets/landscape.svg")
+        self.assertNotIn("data:image/svg+xml;base64,", page)
+        self.assertIn("--cover-height:0px", page)
         self.assertEqual(style_guide(page), page)
+
+    def test_per_trip_design_and_reset(self):
+        template = (ROOT / "assets/template.html").read_text()
+        trip = {"trip_name": "一次骑行", "days": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "trip.design.json"
+            art = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>'
+            (f.parent / "ride.svg").write_bytes(art)
+            f.write_text(json.dumps({"art": "ride.svg", "layout": "band", "accent":"#153a5e"}))
+            page = inject_trip_data(template, trip, f)
+            self.assertIn(base64.b64encode(art).decode(), page)
+            self.assertIn("--accent:#153a5e", page)
+            self.assertEqual(verify_outputs(trip, page), [])
+            self.assertEqual(style_guide(page), page)
+            f.write_text("{}")
+            self.assertEqual(style_guide(page, f), inject_trip_data(template, trip))
+
+    def test_no_unreadable_or_external_cover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "design.json"
+            for config in ({"ink":"#eeeeee"}, {"accent":"red"}, {"art":"../cookie"},
+                           {"art":"https://example.org/foo"}, {"art":"missing.svg"}):
+                f.write_text(json.dumps(config))
+                with self.assertRaises(ValueError):
+                    style_guide("<head></head><body></body>", f)
 
     def test_legacy_and_project_components(self):
         widgets = '<input type="checkbox"><details><summary>攻略</summary></details>'

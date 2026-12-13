@@ -6,23 +6,38 @@
 
 Agent 在本机非发布目录内维护 `trip.json` 同目录的 `trip.plan.json`（其他文件名取同名 `*.plan.json`）。中间轮有未决事项时记入 pending_decisions。依据用户实际选择逐项清除，没回复不能视为同意。只发布成品文件，不能整目录同步。工作文件应限本人读取，不能含密钥、账号、订单号或点评人身份。
 
-例如下面的两晚住宿由用户选定。日期按入住起算，不含退房当晚。
+下例只表示字段结构。新行程使用与旅客数据相同的 trip_id，填写本次实际确认的分店和日期。日期按入住起算，不含退房当晚。
 
 ```json
 {
   "kind": "private_plan",
   "pending_decisions": [],
   "stay_choices": [
-    {"in": "2026-09-18", "out": "2026-09-20", "basis": "selected", "name": "春熙路亚朵酒店"}
+    {"in": "入住日", "out": "退房日", "basis": "selected", "name": "本次选定分店全名"}
   ],
   "retired_names": []
 }
 ```
 
 - 每一段记录真实依据。selected 为选中，specified 为直接指定，booked 为已订，delegated 仅限明确委托。夜车、自住、明确不需安排住宿等用 no_hotel 并给 reason。一日游无住宿时 stay_choices 为空。过去的成品仅在已有明确决定时沿用。已有清单或推荐不等于用户已决定。
-- `hotel_candidates`、`review_evidence`、`route_options`、`planning_notes` 等仅存此工作文件。比价、负评原文证据与未被选中的店不进入 trip.json，后者会整份嵌入网页。retired_names 仅填已彻底撤掉且不再作为备选的精确旧店名、车次等，不能填普通地名。
+- `hotel_candidates`、`review_evidence`、`route_options`、`planning_notes` 等仅存此工作文件。比价、负评原文证据与未被选中的店不进入 trip.json，旅客数据会嵌入网页，删除历史除外。retired_names 仅填已彻底撤掉且不再作为备选的精确旧店名、车次等，不能填普通地名。
 - 单店用原有 hotel.name，多店按段写 hotels[].name 或 primary，每个住宿日写 days[].hotel_name。核对同名分店地址。换住日早上从旧店出发、晚上进新店。多店需在现有时间线和导航中落到真实分店，不能靠新增字段自动生成页面。
-- 已在时间线独立设点的正餐用 meals.lunch/dinner.main.poi_idx 关联当天节点，节点名含完整分店名。仅顺路推荐或自理餐不用建点。门票预订用 prebook.day、poi_idx、poi_name、visit_date 绑定实际入园日，不能填抢票日。跨城班次可在对应出发 POI 和 prebook 同记 service_no，prebook.depart_time 对应实际发车时刻所在节点的 time，提前到站另写。未确认的班次不填虚构时刻。
+- 已在时间线独立设点的正餐用 meals.lunch/dinner.main.poi_idx 关联当天节点，节点名含完整分店名。仅顺路推荐或自理餐不用建点。门票预订用 prebook.day、poi_idx、poi_name、visit_date 绑定实际入园日，不能填抢票日。
+
+## 先把去程、换乘、返程放入每日时间线
+
+1. 先对照用户已给的行程范围、车票或航班逐段列出首日去程、途中跨城、返程。首日从实际出发站开始，末日写到实际到达站。同站换乘共用一个节点，异站换乘分别设点并实算中间接驳。跨午夜按实际到达日设点。若用户只要目的地段，按约定边界写。未确定时保留待核事项，勿虚构班次或起止时间。没有任何票面记录时，脚本无法自行发现整段漏录，须由 Agent 对照原始需求。
+2. 每个车站或机场用 `cat: "transport"`。时间线 `time` 为到站时间，出发节点另写实际 `depart_time`、`service_no`、`next_mode`（train 或 flight）、来源和核对日期。候车停留计到发车，飞机按起飞时间。到达节点的 time 为实际抵达时刻。不要把提前到站写成发车。票号、取票码和证件号不进入分享页。
+3. 已订交通和已选定的具体班次，在 `prebook` 内按一笔订单一个条目写 `legs`。联程每段一行，外层 day、depart_time 若写则对应首段，价格只计一次。下例是条目中的字段节选，名称须与相应 POI 完全一致，时间与站名须从票面独立核对。跨日显式写 arrival_day。同站换乘下一段 poi_idx 沿用上一段 arrival_idx。buffer_min 是核实后的最少进站或换乘分钟数，按站点、安检、行李、同行人及官方截止要求确定，不能拿现有空档倒推。
+
+```json
+{"day":1,"depart_time":"08:35","legs":[
+  {"day":1,"poi_idx":1,"poi_name":"甲站","service_no":"G101","depart_time":"08:35","arrival_idx":2,"arrival_name":"乙站","arrival_time":"09:50","buffer_min":30},
+  {"day":1,"poi_idx":2,"poi_name":"乙站","service_no":"G202","depart_time":"10:15","arrival_idx":3,"arrival_name":"丙站","arrival_time":"12:00","buffer_min":20}
+]}
+```
+
+4. 改时刻、当天加点或取消后，从前一站开始重算到下一处硬约束，必要时跨日。活动结束加取行李、实测接驳、进站余量必须赶得上首段发车。逐一更新受影响的 Plan B 触发条件、替代路线、下一班次、当晚住宿和次日集合。同步联票覆盖、分段实付、清单和导航。重新读取最新 POI 编号，防止旧索引指向同名或已替换的站。旧稿只有文字票务时，重新定稿先补结构化段，单纯换肤不改数据。
 
 ## 按依赖关系检查
 
@@ -34,4 +49,4 @@ Agent 在本机非发布目录内维护 `trip.json` 同目录的 `trip.plan.json
 
 ## 离线检查范围
 
-先运行 `python3 scripts/check_plan.py trip.json` 和原严格校验。渲染后再加 `--html trip.html --markdown trip.md`，比对页面内嵌数据和对话版。检查器按日期、分店、显式引用、时间、交通端点、撤销项和实际文件核对，不能确认用户是否真的同意、点评是否真实、自然语言中的时间、实际库存或页面上每句提示。上述内容由 Agent 看原文并核对，静态展开版及项目注入内容再分别目检。旧项目直接使用原渲染命令仍可工作，若存在同名工作文件则先拦截未决项和冲突。
+先运行 `python3 scripts/check_plan.py trip.json` 和原严格校验。渲染后再加 `--html trip.html --markdown trip.md`，比对页面内嵌数据和对话版。检查器按日期、分店、显式引用、时间、交通端点、撤销项和实际文件核对，不能确认用户是否真的同意、点评是否真实、自然语言中的时间、实际库存或页面上每句提示。上述内容由 Agent 看原文并核对，再按[双版本浏览器验收](user-playbook.md#guide-qa)核对最终成品，重点检查生成的清单和每日攻略。旧项目直接使用原渲染命令仍可工作，若存在同名工作文件则先拦截未决项和冲突。

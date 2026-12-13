@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/SquirrelSong5/travel-planner-skill/references/trip-schema.json",
+  "$id": "urn:travel-planner:trip",
   "title": "travel-planner trip data",
   "type": "object",
   "required": [
@@ -15,6 +15,8 @@
     "rechecks"
   ],
   "properties": {
+    "trip_id": {"type": "string", "minLength": 1},
+    "checklist": {"$ref": "#/$defs/textList"},
     "trip_name": {"type": "string", "minLength": 1},
     "city": {"type": "string", "minLength": 1},
     "date_range": {"type": "string", "minLength": 1},
@@ -66,6 +68,20 @@
     "budget_summary": {"$ref": "#/$defs/price"}
   },
   "$defs": {
+    "textList": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "guide": {
+      "type": "object",
+      "properties": {
+        "tips": {"$ref": "#/$defs/textList"},
+        "links": {"type": "array", "items": {
+          "type": "object", "required": ["title", "url"],
+          "properties": {
+            "title": {"type": "string", "minLength": 1},
+            "url": {"type": "string", "format": "uri", "pattern": "^https://"}
+          }
+        }}
+      }
+    },
     "coordinates": {
       "type": "array",
       "prefixItems": [
@@ -187,6 +203,8 @@
         "date": {"type": "string", "format": "date"},
         "region": {"type": "string", "minLength": 1},
         "theme": {"type": "string"},
+        "checklist": {"$ref": "#/$defs/textList"},
+        "guide": {"$ref": "#/$defs/guide"},
         "weather": {"type": "string"},
         "weather_decision": {"type": "string"},
         "center": {"$ref": "#/$defs/coordinates"},

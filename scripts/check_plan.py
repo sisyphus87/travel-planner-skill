@@ -15,6 +15,11 @@ PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_r
            "pending_decisions", "retired_names", "stay_choices", "route_options"}
 
 
+def page_data(trip):
+    """Deletion history is for the planner only, including in page source."""
+    return {k:v for k,v in trip.items() if k != "deleted"}
+
+
 def public_only(value):
     """Reject private planning data before the whole trip is embedded in HTML."""
     if isinstance(value, dict):
@@ -74,6 +79,100 @@ def check_stays(trip, plan, dates):
     return errors
 
 
+STATIONS = {"transport", "station", "airport"}
+
+
+def check_journeys(trip, *, final=False):
+    """Check ticket endpoints independently of the route lines drawn on the map."""
+    errors = []
+    points = [(d.get("day"), p) for d in trip.get("days") or [] for p in d.get("pois") or []]
+    positions = {(day, p.get("idx")): i for i, (day, p) in enumerate(points)}
+    covered = set()
+    for index, ticket in enumerate(trip.get("prebook") or []):
+        label = f"prebook[{index}]"
+        title = ticket.get("item") or ticket.get("title") or ""
+        booked = ticket.get("status") == "booked"
+        legs = ticket.get("legs")
+        if legs is None and ticket.get("service_no"):
+            legs = [ticket]
+        if legs is None:
+            # Older itineraries kept all the ticket details in prose.
+            rail_air = re.search(r"高铁(?!站)|火车(?!站)|动车(?!站)|机票|航班|列车|(?<![A-Z0-9])[GDCZTK]\d{2,5}(?!\d)", title)
+            if booked and rail_air and not re.search("酒店|宾馆|接送机|接送站", title):
+                day = ticket.get("day")
+                if final:
+                    errors.append(f"{label} 已订大交通须按票面补齐出发、换乘、抵达各段 legs")
+                else:
+                    stations = [p for n,p in points if n == day and p.get("cat") in STATIONS]
+                    departures = [p for p in stations if p.get("next_mode") in ("train", "flight")]
+                    if not departures:
+                        errors.append(f"{label} 已订大交通缺出发站或抵达站，请核对时间线")
+                    else:
+                        # Do not count a later transfer as the missing first train.
+                        codes = re.findall(r"(?<![A-Z0-9])[GDCZTK]\d{2,5}(?!\d)", title)
+                        text = " ".join(str(p.get(k, "")) for p in departures for k in ("name", "note", "service_no"))
+                        if any(not re.search(rf"(?<![A-Z0-9]){code}(?!\d)", text) for code in codes):
+                            errors.append(f"{label} 票面车次未列入出发或换乘时间线")
+            continue
+        if not isinstance(legs, list) or not legs or not all(isinstance(x, dict) for x in legs):
+            errors.append(f"{label} 大交通 legs 必须逐段列出")
+            continue
+        if legs[0] is not ticket and any(k in ticket and ticket[k] != legs[0].get(k)
+                                        for k in ("day", "poi_idx", "service_no", "depart_time")):
+            errors.append(f"{label} 联程首段与预订日期、出发站或班次不符")
+        previous = -1
+        for j, leg in enumerate(legs, 1):
+            tag = f"{label} 第{j}段"
+            day, idx = leg.get("day"), leg.get("poi_idx")
+            start = positions.get((day, idx)) if type(day) is int and type(idx) is int else None
+            if not day or not idx or start is None:
+                errors.append(f"{tag} 缺出发日或时间线出发站 day/poi_idx")
+                continue
+            p = points[start][1]
+            no = leg.get("service_no")
+            dep, ready = minutes(leg.get("depart_time")), minutes(p.get("time"))
+            if (not no or p.get("cat") not in STATIONS or p.get("service_no") != no or
+                    dep is None or ready is None or ready > dep or
+                    minutes(p.get("depart_time", p.get("time"))) != dep):
+                errors.append(f"{tag} 出发站、班次号或出发时刻与时间线不一致")
+                continue
+            if start < previous or start in covered:
+                errors.append(f"{tag} 换乘顺序错误或重复引用出发站")
+            covered.add(start)
+            # A legacy reminder can refer to a single point without declaring a route.
+            if (leg is ticket and not booked and not leg.get("arrival_idx")
+                    and p.get("next_mode") not in ("train", "flight")):
+                continue
+            end_day = leg.get("arrival_day", day)
+            end_idx = leg.get("arrival_idx")
+            end = positions.get((end_day, end_idx)) if type(end_day) is int and type(end_idx) is int else None
+            if (end != start + 1 or points[end][1].get("cat") not in STATIONS
+                    or p.get("next_mode") not in ("train", "flight")):
+                errors.append(f"{tag} 出发后缺对应到达或换乘站，核对日期、顺序和 next_mode")
+                continue
+            previous = end
+            dest = points[end][1]
+            arr = minutes(leg.get("arrival_time"))
+            if (arr is None or arr != minutes(dest.get("time")) or
+                    (end_day-day)*1440 + arr <= dep):
+                errors.append(f"{tag} 抵达时刻不符或漏记跨日")
+            for key, point in (("poi_name", p), ("arrival_name", dest)):
+                if not leg.get(key) or leg[key] != point.get("name"):
+                    errors.append(f"{tag} {key} 与时间线站名不符")
+            buffer = leg.get("buffer_min")
+            if buffer is None and not final:
+                continue
+            if type(buffer) not in (int, float) or buffer <= 0:
+                errors.append(f"{tag} 请按站点和接驳条件核定 buffer_min")
+            elif dep-ready < buffer:
+                errors.append(f"{tag} 进站或换乘余量不足")
+    if final:
+        for i, (day, point) in enumerate(points):
+            if point.get("next_mode") in ("train", "flight") and point.get("service_no") and i not in covered:
+                errors.append(f"D{day} 班次缺对应预订段，请核对是否漏了换乘或已取消")
+    return errors
+
+
 def check_departure(day, booking):
     """Don't discard an activity just because it runs past departure."""
     departure = minutes(booking.get("depart_time"))
@@ -127,7 +226,8 @@ def check_day(day, bookings):
                 errors.append(f"{label} {slot} 主餐厅与时间线分店不一致")
     today = [b for b in bookings if b.get("day") == day["day"]]
     for b in today:
-        errors.extend(check_departure(day, b))
+        if not b.get("legs"):
+            errors.extend(check_departure(day, b))
         if b.get("visit_date") and b["visit_date"] != day["date"]:
             errors.append(f"{label} 票务或班次使用日与行程不一致")
         if "poi_idx" not in b:
@@ -135,9 +235,6 @@ def check_day(day, bookings):
         poi = by_id.get(b["poi_idx"])
         if not poi or (b.get("poi_name") and b["poi_name"] != poi.get("name")):
             errors.append(f"{label} 预订指向已删除或变更的站点")
-        elif b.get("service_no") and (b["service_no"] != poi.get("service_no")
-                                      or b.get("depart_time") != poi.get("time")):
-            errors.append(f"{label} 班次号或出发时刻与时间线不一致")
     for poi in pois:
         if poi.get("requires_booking") and not any(
             (b.get("poi_idx") == poi["idx"] and not b.get("service_no"))
@@ -155,9 +252,14 @@ def check(trip, plan):
                        date.fromisoformat(dates[0]) + timedelta(days=i) for i,d in enumerate(days)):
         return ["行程日期或日序不连续"]
     errors = check_stays(trip, plan, dates)
+    if "trip_id" in trip and (not isinstance(trip["trip_id"], str) or not trip["trip_id"].strip()):
+        errors.append("trip_id 须为本次独立的非空标识")
+    if plan.get("trip_id") != trip.get("trip_id"):
+        errors.append("工作文件与本次行程 trip_id 不一致")
+    errors.extend(check_journeys(trip, final=True))
     bookings = trip.get("prebook", [])
     for b in bookings:
-        if b.get("day") is None:
+        if b.get("day") is None and not b.get("legs"):
             errors.extend(check_departure(days[-1], b))
         if ("poi_idx" in b or b.get("visit_date")) and b.get("day") not in range(1,len(days)+1):
             errors.append("预约或班次的使用日已不在行程内")
@@ -176,15 +278,17 @@ def guard(path, trip):
     work = path.with_suffix(".plan.json")
     if work.exists():
         errors = check(trip, json.loads(work.read_text(encoding="utf-8")))
-        if errors:
-            raise ValueError("；".join(errors))
+    else:
+        errors = check_journeys(trip)
+    if errors:
+        raise ValueError("；".join(errors))
 
 
 def verify_outputs(trip, html=None, markdown=None):
     errors = []
     if html is not None:
         marker = re.search(r"window\.tripData\s*=\s*", html)
-        if not marker or json.JSONDecoder().raw_decode(html[marker.end():])[0] != trip:
+        if not marker or json.JSONDecoder().raw_decode(html[marker.end():])[0] != page_data(trip):
             errors.append("交互版内嵌数据与 trip.json 不一致")
     if markdown is not None:
         from render_markdown import render_trip_markdown

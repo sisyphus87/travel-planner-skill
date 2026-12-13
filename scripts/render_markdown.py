@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from check_plan import guard, public_only
+from render_guides import daily_guide, texts
 
 
 PRIORITY_LABELS = {"must": "必须", "recommended": "建议", "optional": "可选"}
@@ -202,6 +203,12 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
         if hotel_price:
             lines.append(f"- 住宿预算：{hotel_price}")
 
+    if trip.get("checklist") or any(d.get("checklist") for d in trip.get("days", [])):
+        lines.extend(["", "## 补充行动提醒"])
+        for tag, items in [("行前", trip.get("checklist"))] + [
+                (f"D{d['day']}", d.get("checklist")) for d in trip.get("days", [])]:
+            lines.extend(f"- {tag} · {_md_text(s)}" for s in texts(items, "checklist"))
+
     lines.extend(["", "## 每日行程"])
     for day in trip.get("days") or []:
         if not isinstance(day, dict):
@@ -222,6 +229,9 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
             duration = poi.get("duration_min")
             duration_text = f"，约 {_amount(duration)} 分钟" if isinstance(duration, (int, float)) else ""
             lines.append(f"- **{time}｜{_md_text(poi.get('name'))}**{duration_text}")
+            if poi.get("service_no"):
+                action = "起飞" if poi.get("next_mode") == "flight" else "发车"
+                lines.append(f"  - {_md_text(poi['service_no'])} · {_md_text(poi.get('depart_time') or time)} {action}")
             detail = poi.get("note") or poi.get("why")
             if detail:
                 lines.append(f"  - {_md_text(detail)}")
@@ -266,6 +276,14 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
             lines.append(f"  - 替代安排：{_md_text(plan_b.get('alternative'))}")
             if plan_b.get("impact"):
                 lines.append(f"  - 调整影响：{_md_text(plan_b['impact'])}")
+            if plan_b.get("route_note"):
+                lines.append(f"  - 路线：{_md_text(plan_b['route_note'])}")
+
+        tips, links = daily_guide(day)
+        if day.get("guide") and (tips or links):
+            lines.append("- **小红书攻略与原帖**" if links else "- **游览提示**")
+            lines.extend(f"  - {_md_text(t)}" for t in tips)
+            lines.extend(f"  - {_linked(name,url)}" for name,url in links)
 
         for note in day.get("safety_notes") or []:
             if isinstance(note, dict):
@@ -336,7 +354,7 @@ def main() -> int:
     try:
         guard(args.trip_json, trip)
     except ValueError as exc:
-        ap.error(str(exc))
+        parser.error(str(exc))
     rendered = render_trip_markdown(trip)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

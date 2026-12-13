@@ -1,31 +1,40 @@
-# Examples
+# 用内置样例试跑
 
-`chengdu-2026-09-18.json` 是仓库的国内行程示例，用于验证数据、测试路线 URL，以及渲染同源 Markdown/HTML。
+仓库中的 `chengdu-2026-09-18.json` 是历史测试数据，只用于检查生成器和页面。以下命令在临时目录中创建一份示例工作文件，不会改动原样例，也不会访问旅行平台。
 
-## 运行
+## 一次生成三份成品
+
+在 Skill 根目录执行以下命令。示例中的住宿选择仅适用于这份测试数据。真实行程由 Agent 按[实际选择](../references/plan-checks.md)记录。
 
 ```bash
-python scripts/validate.py examples/chengdu-2026-09-18.json --pretty --fail-on-warn --as-of 2026-08-24
-python scripts/test_day_route_urls.py examples/chengdu-2026-09-18.json
-python scripts/render_markdown.py examples/chengdu-2026-09-18.json -o /tmp/chengdu-trip.md
-python scripts/render_html.py assets/template.html examples/chengdu-2026-09-18.json -o /tmp/chengdu-trip.html
+demo_dir="$(mktemp -d)"
+cp examples/chengdu-2026-09-18.json "$demo_dir/trip.json"
+cat > "$demo_dir/trip.plan.json" <<'JSON'
+{
+  "kind": "private_plan",
+  "pending_decisions": [],
+  "stay_choices": [
+    {"in":"2026-09-18", "out":"2026-09-20", "basis":"selected", "name":"春熙路亚朵酒店"}
+  ]
+}
+JSON
+python3 scripts/build_guide.py "$demo_dir/trip.json" --as-of 2026-08-24
 ```
 
-机器可读结构见 [trip-schema.json](../references/trip-schema.json)，包括五类平台覆盖、预订状态、Plan B、安全提醒和行前复核。
+终端会打印 `trip.md`、`trip.html` 和 `offline_flat.html` 的路径。默认浏览器验收需要 Node.js、Playwright 和 Chrome 或 Chromium。缺少浏览器依赖时，可在最后一条命令末尾加 `--manual-qa`，随后按[验收步骤](../references/user-playbook.md#guide-qa)手动检查。
 
-`--as-of` 只用于冻结示例的历史核对日期；真实行程应按当天运行 V12。
+`--as-of` 只用于冻结历史样例的核对日期。真实行程使用当天日期，按[数据结构](../references/trip-schema.json)记录本次五类来源、预订状态、Plan B、安全提醒和复核时间。
+
+## 单独排查数据和导航
+
+```bash
+python3 scripts/validate.py examples/chengdu-2026-09-18.json --pretty --fail-on-warn --as-of 2026-08-24
+python3 scripts/test_day_route_urls.py examples/chengdu-2026-09-18.json
+```
 
 ## 文件命名
 
-建议使用 `{城市拼音}-{出发日 YYYY-MM-DD}`：
-
-```text
-chengdu-2026-09-18.json
-chengdu-2026-09-18.md
-chengdu-2026-09-18.html
-```
-
-可用 `python scripts/trip_slug.py trip.json` 生成 slug。
+新行程建议单独建目录，使用 `trip.json` 和 `trip.plan.json`。如果使用自定义名称，比如 `route.json`，相应工作文件为 `route.plan.json`，可选设计文件为 `route.design.json`，输出为 `route.md`、`route.html` 和 `route.offline.html`。
 
 ## 安全与来源
 

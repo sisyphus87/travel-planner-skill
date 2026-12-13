@@ -252,17 +252,6 @@
       flex-wrap: wrap;
       gap: var(--sp-2) var(--sp-3);
     }
-    header.hero .summary {
-      margin: 0;
-      font-size: var(--fs-base);
-      line-height: 1.6;
-      color: var(--fg);
-      background: var(--accent-soft);
-      padding: var(--sp-4) var(--sp-5);
-      border-radius: var(--radius);
-      border-left: 3px solid var(--accent);
-    }
-
     /* ===== Drawer 触发按钮（FAB 风格，移动端触控 ≥44px） ===== */
     .drawer-toggle {
       position: fixed;
@@ -544,8 +533,8 @@
       border: 1px solid #d8c8a3;
       border-radius: var(--radius);
       background: #fffaf0;
-      color: var(--fg);
-      font-size: var(--fs-sm);
+      color: #583d25;
+      font-size: max(17.5px, var(--fs-base));
       line-height: 1.6;
     }
     .decision-card strong { color: #745117; }
@@ -555,8 +544,9 @@
       padding: var(--sp-3) var(--sp-4);
       border-left: 3px solid #b54a40;
       background: #fff7f6;
+      color: #663428;
       border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-      font-size: var(--fs-sm);
+      font-size: max(17.5px, var(--fs-base));
       line-height: 1.6;
     }
 
@@ -1294,9 +1284,9 @@
     <header class="hero">
       <h1>{{TRIP_NAME}}</h1>
       <p class="meta">{{DATE_RANGE}} · {{N_DAYS}} · {{CITY}}</p>
-      <p class="summary">{{SUMMARY}}</p>
     </header>
 
+    <!-- TRIP_COMPONENTS -->
     <button class="drawer-toggle" id="drawer-toggle" aria-label="打开行程信息" aria-expanded="false" aria-controls="drawer">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="3" y1="6" x2="21" y2="6"></line>
@@ -1446,7 +1436,7 @@
        window.AMAP_KEY：高德 Web (JS) API Key（空字符串则地图降级为文字版）
        window.tripData：完整行程数据
        可选字段 trip_center：[lng, lat] —— 多城行程的整体中心点（用于初始化地图视野），
-                     缺省则取 days[0].center，再缺省兜底北京
+                     缺省取首日区域或本次首个有效坐标
   -->
   <script>
     // Web Key 仅保存在当前设备的 localStorage，不放进 URL、HTML 或 git。
@@ -1461,7 +1451,7 @@
     // TRIP_DATA_START
     window.tripData = {
       weather_plan: "",
-      trip_center: null,   // 例：[116.397, 39.908] 整个行程的中心点
+      trip_center: null,
       hotel: {
         name: "{{HOTEL_NAME}}",
         address: "{{HOTEL_ADDRESS}}",
@@ -1553,12 +1543,6 @@
         if (/酒店|宾馆|民宿/.test(item)) {
           const kw = encodeURIComponent(item.split(/[（(]/)[0].trim());
           return `https://hotels.ctrip.com/hotels/list?keyword=${kw}${city ? `&cityname=${city}` : ''}`;
-        }
-        if (/船票|轮渡/.test(item) && /鼓浪屿|厦门/.test(item)) {
-          return 'https://www.xiamenferry.com/';
-        }
-        if (/门票|预约|入校/.test(item)) {
-          return `https://www.ctrip.com/search/searchresult?keyword=${q}`;
         }
         return `https://www.ctrip.com/search/searchresult?keyword=${q}`;
       }
@@ -1852,19 +1836,53 @@
       }
 
       const slotCostCache = {};
-      let tripSlugCache = '';
-
       function tripSlug() {
-        if (tripSlugCache) return tripSlugCache;
-        const raw = (D.trip_name || '') + '|' + (D.date_range || '');
-        let h = 0;
-        for (let i = 0; i < raw.length; i++) h = ((h << 5) - h + raw.charCodeAt(i)) | 0;
-        tripSlugCache = 'tp_' + Math.abs(h).toString(36);
-        return tripSlugCache;
+        return '{{TRIP_KEY}}';
+      }
+
+      function initChecklist() {
+        const root = document.getElementById('zx-checklist');
+        if (!root) return;
+        const prefix = tripSlug() + '_check_';
+        const read = key => {
+          try { return localStorage.getItem(prefix + key) === '1'; } catch { return false; }
+        };
+        const write = (key, value) => {
+          try {
+            if (value) localStorage.setItem(prefix + key, '1');
+            else localStorage.removeItem(prefix + key);
+          } catch {} // Keep the page usable even in restricted file viewers.
+        };
+        function updateProgress(section, selector) {
+          const total = section.querySelectorAll('input[type=checkbox]').length;
+          const done = section.querySelectorAll('input:checked').length;
+          section.querySelector(selector).textContent = done + '/' + total;
+          return total ? 100 * done / total : 0;
+        }
+        function refresh() {
+          root.querySelectorAll('.zx-card').forEach(card => updateProgress(card, '.zx-prog'));
+          root.querySelector('.zx-mbar i').style.width = updateProgress(root, '.zx-mprog') + '%';
+        }
+        root.querySelectorAll('button[aria-controls]').forEach(button => {
+          const id = button.getAttribute('aria-controls');
+          const panel = document.getElementById(id);
+          function toggle(open) {
+            button.setAttribute('aria-expanded', String(open));
+            panel.hidden = !open;
+            button.parentElement.classList.toggle('zx-open', open);
+          }
+          toggle(read(id));
+          button.addEventListener('click', () => { toggle(panel.hidden); write(id, !panel.hidden); });
+        });
+        root.querySelectorAll('input[data-key]').forEach(box => {
+          box.checked = read(box.dataset.key);
+          box.addEventListener('change', () => { write(box.dataset.key, box.checked); refresh(); });
+        });
+        refresh();
       }
 
       function userBudgetKey(slotId, lineIdx) {
-        return `${tripSlug()}_${slotId}_${lineIdx}`;
+        return `${tripSlug()}_{{BUDGET_KEY}}_${slotId}_${lineIdx}`;
       }
 
       function getUserBudgetValue(key) {
@@ -2347,19 +2365,19 @@
           food: '餐饮',
           tickets: '门票/活动',
           hotel: '住宿',
-          flights: '大交通（机票等）',
+          flights: '航班', trains: '铁路', transport_crosscity: '跨城交通', other: '其他',
         };
         let html = '';
         let totalMin = bs.total_min;
         let totalMax = bs.total_max != null ? bs.total_max : bs.total_min;
 
         if (bs.by_category) {
-          Object.keys(catLabels).forEach(k => {
+          Object.keys(bs.by_category).forEach(k => {
             const c = bs.by_category[k];
             if (!c || c.min == null) return;
             const cmax = c.max != null ? c.max : c.min;
             const note = c.note ? `（${esc(c.note)}）` : (c.nights ? `（${esc(c.nights)} 晚）` : '');
-            html += `<div class="budget-row"><span>${catLabels[k]}${note}</span><span>${formatMoney(c.min, bs.currency)}${cmax !== c.min ? '–' + formatMoney(cmax, bs.currency) : ''}</span></div>`;
+            html += `<div class="budget-row"><span>${esc(c.label || catLabels[k] || k)}${note}</span><span>${formatMoney(c.min, bs.currency)}${cmax !== c.min ? '–' + formatMoney(cmax, bs.currency) : ''}</span></div>`;
           });
         }
         html += `<div class="budget-row budget-total-line"><span>全程合计（${esc(ps)} 人）</span><span>${formatMoney(totalMin, bs.currency)}${totalMax !== totalMin ? '–' + formatMoney(totalMax, bs.currency) : ''}</span></div>`;
@@ -2718,6 +2736,7 @@
                 </div>
                 <div class="place">
                   <h4><span class="slot-num">${esc(slotNum)}.</span>${esc(p.name)} <span class="cat ${esc(p.cat)}">${esc(p.cat)}</span>${ws}</h4>
+                  ${p.service_no ? `<p class="note service">${esc(p.service_no)} · ${esc(p.depart_time || p.time)} ${p.next_mode === 'flight' ? '起飞' : '发车'}</p>` : ''}
                   ${note}${why}
                   ${nextLegHtml}
                   ${mealLegHtml}
@@ -2777,6 +2796,7 @@
             ${wsTag}
             ${planBHtml}
             ${daySafetyHtml}
+            ${document.getElementById('guide-' + d.day)?.innerHTML || ''}
           </article>`;
         bindUserBudgetInputs();
         bindCostMarginInteractions();
@@ -3038,12 +3058,18 @@
         const script = document.createElement('script');
         script.src = `https://webapi.amap.com/maps?v=2.0&key=${window.AMAP_KEY}&plugin=AMap.Marker,AMap.InfoWindow`;
         script.onload = () => {
-          // 地图中心：优先取已渲染 JSON 的 trip_center，否则取首日主区域中心
-          const tripCenter = D.trip_center || (D.days[0] && D.days[0].center);
-          const initCenter = tripCenter || [116.397, 39.908]; // 兜底北京（GCJ-02）
+          const center = [D.trip_center, ...D.days.map(d => d.center),
+            ...D.days.flatMap(d => d.pois.map(p => {
+              const pt = poiCoords(p);
+              return pt && [pt.lng, pt.lat];
+            }))].find(c => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) &&
+              Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90 && (c[0] || c[1]));
+          if (!center) {
+            document.getElementById('map').textContent = '本次行程暂无有效地图坐标';
+            return;
+          }
           map = new AMap.Map('map', {
-            zoom: tripCenter ? 11 : 4,
-            center: initCenter,
+            zoom: 11, center,
             viewMode: '2D',
             mapStyle: 'amap://styles/normal'
           });
@@ -3385,13 +3411,9 @@
         if (!hero) return;
         const h1 = hero.querySelector('h1');
         const meta = hero.querySelector('.meta');
-        const summary = hero.querySelector('.summary');
         if (h1 && h1.textContent.includes('{{')) h1.textContent = D.trip_name;
         if (meta && meta.textContent.includes('{{')) {
           meta.textContent = [D.date_range, D.n_days, D.city].filter(Boolean).join(' · ');
-        }
-        if (summary && summary.textContent.includes('{{')) {
-          summary.textContent = D.summary || '';
         }
         if (document.title.includes('{{')) {
           document.title = [D.trip_name, D.date_range].filter(Boolean).join(' · ');
@@ -3405,6 +3427,7 @@
           return;
         }
         renderTripMeta();
+        initChecklist();
         renderHotel();
         renderWeatherPlan();
         renderBudgetSummary();

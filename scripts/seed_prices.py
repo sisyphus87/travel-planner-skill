@@ -213,11 +213,12 @@ def build_slot_costs(
                         "attach": "departure",
                     })
 
-    if "船票" in note or "轮渡" in note or "鼓浪屿" in poi.get("name", ""):
+    if "船票" in note or "轮渡" in note:
         for pb in trip.get("prebook") or []:
             if not isinstance(pb, dict):
                 continue
-            if "船票" in (pb.get("item") or "") and pb.get("price"):
+            if (pb.get("day") == day.get("day") and pb.get("poi_idx") == poi.get("idx")
+                    and "船票" in (pb.get("item") or "") and pb.get("price")):
                 if not any("船票" in x.get("label", "") for x in items):
                     items.append({"label": "船票", "price": pb["price"]})
 
@@ -391,12 +392,9 @@ def seed_trip(trip: dict[str, Any], party: int) -> dict[str, Any]:
                     seed_meal_price(block.get("main"), party, currency, default)
 
     h = trip.get("hotel") or {}
-    if not h.get("price"):
+    nights = max(0, len(trip.get("days") or []) - 1)
+    if h and nights and not h.get("price"):
         nightly = 350 if currency == "CNY" else 12000
-        nights = 3
-        m = re.search(r"(\d+)\s*泊", trip.get("n_days") or "")
-        if m:
-            nights = int(m.group(1))
         h["price"] = price(nightly, nightly + 80, unit="per_night", quantity=nights, label="住宿",
                            source="demo-estimate", source_ref="演示酒店区间，必须替换为实时查询", currency=currency)
         trip["hotel"] = h
@@ -405,16 +403,11 @@ def seed_trip(trip: dict[str, Any], party: int) -> dict[str, Any]:
         if pb.get("price"):
             continue
         item = pb.get("item") or ""
-        note = pb.get("note") or ""
-        if "船票" in item or "35" in note:
-            pb["price"] = price(35, 35, unit="per_person", quantity=party, label="船票",
-                                source="demo-estimate", source_ref="演示船票价格，必须替换为实时查询", currency=currency)
-        elif "机票" in item:
+        if "机票" in item:
             pb["price"] = price(600, 900, unit="per_person", quantity=party, label="机票",
                                 source="demo-estimate", source_ref="演示机票区间，必须替换为实时查询", currency=currency)
-        elif "酒店" in item:
-            pb["price"] = h.get("price") or price(350, 430, unit="per_night", quantity=3, label="酒店",
-                                                  source="demo-estimate", source_ref="演示酒店区间，必须替换为实时查询", currency=currency)
+        elif "酒店" in item and h.get("price"):
+            pb["price"] = h["price"]
 
     line_min, line_max = sum_prices(trip)
     party = trip.get("party_size") or 1
@@ -431,6 +424,7 @@ def seed_trip(trip: dict[str, Any], party: int) -> dict[str, Any]:
     total_min = round(line_min)
     total_max = round(line_max)
     trip["budget_summary"] = {
+        "source": "demo-estimate",
         "currency": currency,
         "by_category": {
             "transport_local": {"min": round(line_min * 0.12), "max": round(line_max * 0.15), "note": "市内交通（时间轴交通费加总估）"},
@@ -439,7 +433,7 @@ def seed_trip(trip: dict[str, Any], party: int) -> dict[str, Any]:
             "hotel": {
                 "min": hotel_p.get("total_min", 0),
                 "max": hotel_p.get("total_max", hotel_p.get("total_min", 0)),
-                "nights": hotel_p.get("quantity", 3),
+                "nights": hotel_p.get("quantity", nights),
             },
             "flights": {"min": flight_min or None, "max": flight_max or flight_min or None, "note": "演示估算，必须实时替换"},
         },
@@ -457,14 +451,17 @@ def seed_trip(trip: dict[str, Any], party: int) -> dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("trip_json")
-    ap.add_argument("--party-size", type=int, default=2)
+    ap.add_argument("--party-size", type=int)
     ap.add_argument("--in-place", action="store_true")
     args = ap.parse_args()
 
     with open(args.trip_json, encoding="utf-8") as f:
         trip = json.load(f)
 
-    out = seed_trip(trip, args.party_size)
+    party = args.party_size if args.party_size is not None else trip.get("party_size")
+    if type(party) is not int or party < 1:
+        ap.error("须明确本次 party_size 或 --party-size")
+    out = seed_trip(trip, party)
     dest = args.trip_json if args.in_place else args.trip_json.replace(".json", "-priced.json")
     with open(dest, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)

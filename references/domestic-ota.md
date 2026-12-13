@@ -26,14 +26,14 @@ python3 scripts/ota.py install-flyai
 
 ## 查询
 
-日期改成实际未来日期。酒店用门店全名，交通用城市名。默认每家一次，限定渠道时追加 `--providers fliggy tongcheng` 等。每次只发送目的地、日期和商品所需的条件，`--extra` 禁止夹带个人身份信息、订单、对话原文或凭据。
+只用本次已确认的条件。以下 shell 变量由 Agent 按本次需求设置，缺失先核对，不发送占位符。酒店比价须明确成人数和房间数，床型及其他条件按实际需要追加。限定渠道时追加 `--providers`。排除个人身份、订单、对话原文和凭据。
 
 ```sh
-python3 scripts/ota.py poi --city 郑州 --name 郑州希尔顿酒店
-python3 scripts/ota.py search hotel --city 郑州 --name 郑州希尔顿酒店 --date 2027-01-16 --checkout 2027-01-17 --adults 2 --rooms 1 --bed king --extra '豪华大床房，不含早，入住前一天18时前可免费取消，含税总价'
-python3 scripts/ota.py search train --origin 杭州 --city 郑州 --date 2027-01-16
-python3 scripts/ota.py search flight --origin 杭州 --city 郑州 --date 2027-01-16
-python3 scripts/ota.py search ticket --city 洛阳 --name 龙门石窟 --date 2027-01-16
+python3 scripts/ota.py poi --city "${CITY:?}" --name "${HOTEL:?}"
+python3 scripts/ota.py search hotel --city "${CITY:?}" --name "${HOTEL:?}" --date "${CHECKIN:?}" --checkout "${CHECKOUT:?}" --adults "${ADULTS:?}" --rooms "${ROOMS:?}"
+python3 scripts/ota.py search train --origin "${ORIGIN:?}" --city "${CITY:?}" --date "${DEPARTURE:?}"
+python3 scripts/ota.py search flight --origin "${ORIGIN:?}" --city "${CITY:?}" --date "${DEPARTURE:?}"
+python3 scripts/ota.py search ticket --city "${CITY:?}" --name "${SIGHT:?}" --date "${VISIT:?}"
 ```
 
 酒店床型支持 king、twin、multi。飞猪酒店结构化查询支持日期、门店和床型，不能确认房间数、入住人数及其他附加条件。飞猪火车和航班按出发地、目的地和日期查，其他需求在结果里再筛。景点走飞猪商品搜索，须排除讲解、跟团和接送。美团酒旅权限不等于美团餐饮账号权限，勿把酒店查询计入美团餐饮覆盖。

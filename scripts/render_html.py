@@ -15,13 +15,15 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from check_plan import guard, public_only
+from check_plan import guard, public_only, page_data
+from render_checklist import digest, render_checklist, trip_key
+from render_guides import guide_html
 
-from style_guide import LINK, style_guide
+from style_guide import LINK, style_guide, trip_design
 from trip_slug import trip_paths
 
 
-def inject_trip_data(html: str, trip: dict) -> str:
+def inject_trip_data(html: str, trip: dict, design: Path | None = None) -> str:
     public_only(trip)
     start_marker = "// TRIP_DATA_START"
     end_marker = "// TRIP_DATA_END"
@@ -31,7 +33,7 @@ def inject_trip_data(html: str, trip: dict) -> str:
         raise ValueError("template 中缺少 TRIP_DATA_START/TRIP_DATA_END 标记")
 
     # JSON 位于 <script> 中，必须转义可提前结束 script 的字符。
-    trip_json = json.dumps(trip, ensure_ascii=False, indent=2)
+    trip_json = json.dumps(page_data(trip), ensure_ascii=False, indent=2)
     trip_json = (
         trip_json.replace("&", "\\u0026")
         .replace("<", "\\u003c")
@@ -40,7 +42,7 @@ def inject_trip_data(html: str, trip: dict) -> str:
         .replace("\u2029", "\\u2029")
     )
     assignment = f"{start_marker}\n    window.tripData = {trip_json};\n    "
-    html = html[:start] + assignment + html[end:]
+    html = html[:start] + "{{TRIP_DATA}}" + html[end:]
 
     hotel = trip.get("hotel") or {}
     def text(value: object) -> str:
@@ -55,6 +57,8 @@ def inject_trip_data(html: str, trip: dict) -> str:
         return text(raw) if parsed.scheme in {"http", "https"} and parsed.netloc else "#"
 
     repl = {
+        "{{TRIP_KEY}}": trip_key(trip),
+        "{{BUDGET_KEY}}": digest([trip.get("days"), trip.get("budget_summary")]),
         "{{TRIP_NAME}}": trip.get("trip_name", ""),
         "{{DATE_RANGE}}": trip.get("date_range", ""),
         "{{N_DAYS}}": trip.get("n_days", ""),
@@ -65,16 +69,25 @@ def inject_trip_data(html: str, trip: dict) -> str:
         "{{HOTEL_WHY}}": hotel.get("why", ""),
         "{{HOTEL_AMAP_URI}}": safe_url(hotel.get("amap_uri", "#")),
     }
-    for k, v in repl.items():
-        replacement = v if k == "{{HOTEL_AMAP_URI}}" else text(v)
-        html = html.replace(k, replacement)
+    components = render_checklist(trip)
+    for i,day in enumerate(trip.get("days") or [],1):
+        guide = guide_html(day,interactive=True)
+        if guide:
+            components += f'<template id="guide-{i}">{guide}</template>'
+    # Make one pass over the template. Data containing marker text stays literal.
+    html = re.sub(r"\{\{[A-Z_]+\}\}|<!-- TRIP_COMPONENTS -->", lambda m: (
+        components if m[0] == "<!-- TRIP_COMPONENTS -->" else
+        assignment if m[0] == "{{TRIP_DATA}}" else
+        repl[m[0]] if m[0] == "{{HOTEL_AMAP_URI}}" else
+        text(repl[m[0]]) if m[0] in repl else m[0]
+    ), html)
 
     title = trip.get("trip_name", "行程")
     dr = trip.get("date_range", "")
     if dr:
         title = f"{title} · {dr}"
-    html = re.sub(r"<title>[^<]*</title>", f"<title>{text(title)}</title>", html, count=1)
-    return style_guide(html) if LINK in html else html
+    html = re.sub(r"<title>[^<]*</title>", lambda _: f"<title>{text(title)}</title>", html, count=1)
+    return style_guide(html, design) if LINK in html else html
 
 
 def main() -> int:
@@ -92,15 +105,17 @@ def main() -> int:
         action="store_true",
         help="与 --auto-dir 联用：将 JSON 同步为同名 {slug}.json",
     )
+    ap.add_argument("--design", type=Path, help="默认读取行程同名的 .design.json，未配置时使用文字封面")
     args = ap.parse_args()
 
     html = args.template.read_text(encoding="utf-8")
     trip = json.loads(args.trip_json.read_text(encoding="utf-8"))
     try:
         guard(args.trip_json, trip)
-    except ValueError as exc:
+        design = trip_design(args.trip_json, trip, args.design)
+        out = inject_trip_data(html, trip, design)
+    except (ValueError, OSError) as exc:
         ap.error(str(exc))
-    out = inject_trip_data(html, trip)
 
     if args.auto_dir:
         _, html_path = trip_paths(trip, args.auto_dir)

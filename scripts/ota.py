@@ -381,8 +381,8 @@ def main():
     for name in ("origin", "name", "checkout", "extra"):
         sub.add_argument("--"+name, default="")
     sub.add_argument("--bed", choices=("king","twin","multi"))
-    sub.add_argument("--rooms", default=1, type=int)
-    sub.add_argument("--adults", default=2, type=int)
+    sub.add_argument("--rooms", type=int)
+    sub.add_argument("--adults", type=int)
     sub.add_argument("--providers", nargs="+", choices=OTA, default=OTA)
     args = parser.parse_args()
     keys = credentials()
@@ -418,7 +418,9 @@ def main():
             parser.error("交通查询须有 --origin")
         if args.kind in ("hotel","ticket") and not args.name.strip():
             parser.error("酒店或景点须有 --name")
-        if args.adults < 1 or args.rooms < 1:
+        if args.kind == "hotel" and (args.adults is None or args.rooms is None):
+            parser.error("酒店比价请按本次入住条件明确 --adults 与 --rooms")
+        if any(n is not None and n < 1 for n in (args.adults, args.rooms)):
             parser.error("人数和房间数应为正数")
     if any(v and v in json.dumps(q,ensure_ascii=False) for v in keys.values()):
         parser.error("查询参数不可包含凭据")

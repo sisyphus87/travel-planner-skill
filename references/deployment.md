@@ -1,23 +1,8 @@
 # 交付与发布
 
-## 必选双交付
+## 本地定稿
 
-先校验，再渲染：
-
-```bash
-python scripts/validate.py trip.json --pretty --fail-on-warn
-python scripts/render_markdown.py trip.json -o trip.md
-python scripts/render_html.py assets/template.html trip.json -o trip.html
-```
-
-以已校验的 `trip.json` 为唯一数据源，把 `trip.md` 的完整内容放进对话，并在同一次最终回复中同时交付：
-
-1. 可独立使用的完整对话版攻略；
-2. 可离线打开的 `trip.html`。
-
-两者同等重要。不要用简短说明、文件链接或公开 URL 代替对话版攻略，也不要因为已经在对话中给出攻略而省略 HTML。没有地图 Key 时，HTML 中的文字行程、预算和预订信息仍可使用。
-
-交付前核对两种输出的日期、酒店、每日顺序、主要交通、预算和预订事项一致。若任一输出生成失败或仍是旧版本，先修复再结束任务。
+按[个人交付规范](user-playbook.md)运行 `python3 scripts/build_guide.py /path/to/trip.json`。同源交付完整对话版、可交互的 `trip.html` 与无脚本的 `offline_flat.html`。在浏览器核对日期、路线、预算、清单、每日攻略和备用方案。地图未配置时文字行程和导航链接仍可用。不要把整个行程目录、归档、私有计划或带有个人凭据的文件发布出去。
 
 ## 地图 Key
 

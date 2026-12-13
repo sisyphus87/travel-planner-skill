@@ -27,6 +27,11 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
+if __package__:
+    from .check_plan import check_journeys, minutes
+else:
+    from check_plan import check_journeys, minutes
+
 
 # ===== 字段兼容（POI 坐标可能叫 location / [lng,lat] / lng+lat） =====
 
@@ -370,6 +375,8 @@ def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
             if transport.get("to_idx") not in valid_endpoints:
                 errors.append(f"{t_label}.to_idx 不对应酒店或当日 POI")
 
+    if not errors:
+        errors.extend(check_journeys(trip))
     if errors:
         return {
             "id": "V0", "rule": "核心数据完整性", "status": "❌",
@@ -533,6 +540,8 @@ def check_v4(day: dict[str, Any], prebook: list[dict[str, Any]]) -> dict[str, An
     for p in prebook:
         note = p.get("note") or ""
         item = p.get("item") or p.get("title") or ""
+        if p.get("legs") or (p.get("service_no") and p.get("arrival_idx")):
+            continue  # 已列在时间线的班次不占当日景点预约名额
         # 显式 day 字段
         if p.get("day") == day_idx:
             day_prebooks.append(p)
@@ -557,36 +566,64 @@ def check_v4(day: dict[str, Any], prebook: list[dict[str, Any]]) -> dict[str, An
 def check_v5(last_day: dict[str, Any], trip_meta: dict[str, Any]) -> dict[str, Any]:
     """末日去机场/高铁站的缓冲。"""
     prebook = trip_meta.get("prebook") or []
-    flights = [p for p in prebook if any(k in (p.get("item") or p.get("title") or "") for k in ("航班", "飞机", "高铁", "火车", "动车", "机票"))]
-    if not flights:
-        return {"id": "V5", "rule": "末日返程缓冲", "status": "✅", "note": "无返程票，跳过"}
-
-    return_flights = [p for p in flights if any(k in (p.get("item") or p.get("title") or "") for k in ("返程", "回程", "离开"))]
-    flight = return_flights[-1] if return_flights else flights[-1]
-    flight_time = flight.get("depart_time") or flight.get("time") or ""
-    flight_note = flight.get("item") or flight.get("title") or "返程"
-
+    returns = []
+    for ticket in prebook:
+        title = ticket.get("item") or ticket.get("title") or ""
+        first = (ticket.get("legs") or [ticket])[0]
+        if first.get("day") not in (None, last_day.get("day")):
+            continue
+        if not (first.get("service_no") or re.search("航班|飞机|高铁|火车|动车|机票", title)):
+            continue
+        if re.search("返程|回程|离开", title) or (
+                first.get("day") and first["day"] == last_day.get("day") and not re.search("去程|出发去", title)):
+            returns.append((first, title))
+    result = {"id": "V5", "rule": "末日返程缓冲"}
+    if not returns:
+        return dict(result, status="✅", note="无末日返程票，跳过")
+    # Check the first departure, never the final transfer or arrival at home.
+    flight, flight_note = min(returns, key=lambda pair: minutes(pair[0].get("depart_time")) or 0)
+    flight_time = flight.get("depart_time") or flight.get("time")
+    flight_min = minutes(flight_time)
+    if flight_min is None:
+        return dict(result, status="⚠️", note="缺有效返程时刻")
     pois = last_day.get("pois") or []
+    idx = flight.get("poi_idx")
+    station = next((i for i, p in enumerate(pois) if idx is not None and p.get("idx") == idx), None)
+    if station is None:
+        station = next((i for i, p in enumerate(pois) if
+                        (p.get("cat") in {"transport", "airport", "station"} or
+                         re.search("机场|火车站|高铁站", p.get("name", ""))) and
+                        (p.get("next_mode") in {"train", "flight"} or i == len(pois)-1)
+                        and (minutes(p.get("time")) is not None)), None)
     if not pois:
-        return {"id": "V5", "rule": "末日返程缓冲", "status": "⚠️", "note": f"末日无 POI 数据；返程：{flight_note} {flight_time}"}
-
-    # 只统计发车前的 POI：到达/换乘节点（时间晚于返程发车）不参与缓冲计算
-    in_bounds = [p for p in pois if (p.get("end_time") or p.get("time") or "") <= flight_time]
-    last_poi = (in_bounds or pois)[-1]
-    end_time = last_poi.get("end_time") or last_poi.get("time") or ""
-
-    if not end_time or not flight_time:
-        return {"id": "V5", "rule": "末日返程缓冲", "status": "⚠️", "note": f"末日末 POI 或航班缺时间；POI 末 = {end_time}，航班 = {flight_time}"}
-
-    # 简化为 HH:MM 比较（不处理跨日）
-    def to_min(t: str) -> int:
-        h, m = t.split(":")[:2]
-        return int(h) * 60 + int(m)
-
-    last_poi_min = to_min(end_time)
-    flight_min = to_min(flight_time)
-    buffer_min = flight_min - last_poi_min
-
+        return dict(result, status="⚠️", note="末日无时间线")
+    last = pois[station] if station is not None else pois[-1]
+    ready = minutes(last.get("time"))
+    if ready is None:
+        return dict(result, status="⚠️", note="缺到站时间")
+    if station is None:
+        ready = minutes(last.get("end_time")) if last.get("end_time") else ready + (last.get("duration_min") or 0)
+    elif station > 0:
+        prev = pois[station-1]
+        start = minutes(prev.get("time"))
+        end = minutes(prev.get("end_time"))
+        if end is None and start is not None:
+            end = start + (prev.get("duration_min") or 0)
+        travel = sum(t.get("duration_min") or 0 for t in last_day.get("transports", [])
+                     if (t.get("from_idx"), t.get("to_idx")) == (prev.get("idx"), last.get("idx")))
+        if end is not None:
+            ready = max(ready, end + travel)
+    if ready is None:
+        return dict(result, status="⚠️", note="缺有效活动结束时间")
+    buffer_min = flight_min - ready
+    if flight.get("buffer_min") is not None:
+        required = flight["buffer_min"]
+        if not isinstance(required, (int, float)) or required <= 0:
+            return dict(result, status="❌", note="返程所需余量应为正数")
+        if last.get("next_mode") == "flight":
+            required = max(required, V5_BUFFER_HOURS_WARN * 60)
+        return dict(result, status="✅" if buffer_min >= required else "❌",
+                    note=f"到站后余量 {buffer_min:g} 分钟，需 {required:g} 分钟", buffer_hours=buffer_min/60)
     if buffer_min < V5_BUFFER_HOURS_FAIL * 60:
         st = "❌"
     elif buffer_min < V5_BUFFER_HOURS_WARN * 60:
@@ -594,7 +631,7 @@ def check_v5(last_day: dict[str, Any], trip_meta: dict[str, Any]) -> dict[str, A
     else:
         st = "✅"
 
-    note = f"末日末 POI {end_time} → 航班 {flight_time}，缓冲 {buffer_min/60:.2f} h（{flight_note}）"
+    note = f"最早准备就绪 {int(ready)//60:02d}:{int(ready)%60:02d} → 发车或起飞 {flight_time}，缓冲 {buffer_min/60:.2f} h（{flight_note}）"
     return {"id": "V5", "rule": "末日返程缓冲", "status": st, "note": note, "buffer_hours": round(buffer_min / 60, 2)}
 
 
@@ -675,7 +712,7 @@ def check_v8(days: list[dict[str, Any]], trip: dict[str, Any] | None = None) -> 
         return {
             "id": "V8",
             "rule": "路线来源字段完整性",
-            "status": "❌" if needs_routes else "⚠️",
+            "status": "❌" if needs_routes else ("✅" if len(days)==1 and len(days[0].get("pois") or [])==1 else "⚠️"),
             "note": "存在多 POI 行程但没有 transport 段" if needs_routes else "无 transport 段可验证",
         }
 
@@ -828,6 +865,9 @@ def check_v13(trip: dict[str, Any], days: list[dict[str, Any]]) -> dict[str, Any
 
     例外：首日首 POI 已是酒店则免早晨段；末日末站为机场/车站则免傍晚回酒店。
     """
+    if len(days) == 1 and not trip.get("hotel") and not trip.get("hotels") and not any(
+            0 in (t.get("from_idx"), t.get("to_idx")) for t in days[0].get("transports", [])):
+        return {"id":"V13", "rule":"酒店早晚通勤", "status":"✅", "note":"一日游没有住宿或酒店接驳"}
     if not get_hotel_loc(trip):
         return {
             "id": "V13",
@@ -1011,6 +1051,9 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
             _add_price(price)
 
     bs = trip.get("budget_summary")
+    if isinstance(bs, dict) and (bs.get("source") == "demo-estimate" or
+                                 "演示/迁移价格" in str(bs.get("disclaimer", ""))):
+        errors.append("演示预算不能作为本次定稿金额，请按本次实查重新汇总")
     if isinstance(bs, dict) and bs.get("total_min") is not None:
         bmin, bmax = float(bs["total_min"]), float(bs.get("total_max") or bs["total_min"])
         if line_min > 0 and bmin > 0:

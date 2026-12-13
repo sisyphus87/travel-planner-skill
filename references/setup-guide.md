@@ -16,11 +16,13 @@ npx skills add sisyphus87/travel-planner-skill
 npx skills add sisyphus87/travel-planner-skill --global
 ```
 
-安装器只负责把 Skill 文件放到目标 Agent 能发现的位置，不会配置地图 Key、浏览器账号或第三方 MCP。`npx` 只用于安装；travel-planner 自身的验证和渲染脚本没有 npm 运行时依赖。
+安装器只负责把 Skill 文件放到目标 Agent 能发现的位置，不会配置地图 Key、浏览器账号或第三方 MCP。`npx` 只用于安装；Python 渲染无需 npm，浏览器自动验收另需 Node.js 和 Playwright。
 
 ## 最小可用配置
 
-运行仓库内的验证、渲染和测试只需要：
+定稿使用 `python3 scripts/build_guide.py /path/to/trip.json`，由 Agent 先按[生成规范](user-playbook.md)建立同名私有计划。默认离线验收使用 Node.js、Playwright 及 Chrome 或 Chromium，支持 `CHROME_PATH`。依赖缺失时可用 `--manual-qa` 生成后手验。以下成都样例只在验证工具时使用，不能复制为新行程或真实查询。
+
+本地生成与验证使用以下环境。
 
 - Python 3.10+；
 - 一个能打开本地 HTML 的现代浏览器。
@@ -44,7 +46,7 @@ Playwright 是一种浏览工具，不是 travel-planner 的强制依赖。美�
 
 ## 共享小红书 MCP
 
-在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后进入实查前检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](xhs-shared.md)。
+在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后进入小红书实查前检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](xhs-shared.md)。
 
 ## 高德地图
 

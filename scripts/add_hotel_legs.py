@@ -356,11 +356,12 @@ def repair_hotel_legs(trip: dict[str, Any], key: str) -> int:
     if not hotel_loc:
         return 0
     city = trip.get("city") or ""
-    party = int(trip.get("party_size") or 2)
+    party = trip.get("party_size")
+    if type(party) is not int or party < 1:
+        raise ValueError("须先确认本次 party_size，无法按默认人数计费")
     fixed = 0
-    poi_by_idx_map: dict[int, dict] = {}
-
     for day in trip.get("days") or []:
+        poi_by_idx_map: dict[int, dict] = {}
         for p in day.get("pois") or []:
             if p.get("idx") is not None:
                 poi_by_idx_map[p["idx"]] = p
@@ -415,7 +416,9 @@ def add_legs(trip: dict[str, Any], key: str) -> int:
     if not hotel_loc:
         raise SystemExit("trip.hotel 缺坐标")
     city = trip.get("city") or ""
-    party = int(trip.get("party_size") or 2)
+    party = trip.get("party_size")
+    if type(party) is not int or party < 1:
+        raise ValueError("须先确认本次 party_size，无法按默认人数计费")
     added = 0
 
     for day in trip.get("days") or []:
