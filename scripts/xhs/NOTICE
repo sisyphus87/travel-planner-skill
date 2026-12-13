@@ -5,3 +5,5 @@ Modified for Intel macOS by sisyphus87/travel-planner-skill.
 intel.patch changes browser selection, login and server startup, uses system
 Chrome with temporary profiles, and adds a local integration test.
 xhs_build.py also uses Go 1.26.5 for this exact commit only.
+Revision intel.2 adds the ask_diandian MCP tool, using the official web
+chat for user-authorized questions, and a local conversation test.

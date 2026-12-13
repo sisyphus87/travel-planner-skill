@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess as sp
 import sys
 
@@ -11,9 +12,9 @@ UPSTREAM = "xpzouying/xiaohongshu-mcp"
 PROJECT = "sisyphus87/travel-planner-skill"
 BASE = "v2.8.0"
 COMMIT = "795641f9ef051d8514b0ded54caf5a1658ce01b2"
-INTEL = BASE + "-intel.1"
+INTEL = BASE + "-intel.2"
 PIN = {
-    "xiaohongshu-mcp-darwin-amd64": "e2b0922a1b5747d5bdbdd2894eb81198ef40d2a6bd5771941375908f57d1db66",
+    "xiaohongshu-mcp-darwin-amd64": "0631e4cfda8f92da26302846a19a3810ca6b7a253ccd02ca66b98a386251dfe6",
     "xiaohongshu-login-darwin-amd64": "f00c1b301df4ab0611d743b84feeac92c3c538d0a724ce6593288ae74a2607e5",
 }
 PATCH = Path(__file__).resolve().parent / "xhs" / "intel.patch"
@@ -26,7 +27,7 @@ def version(tag):
 
 
 def fetch(url, path=None):
-    cmd = ["curl", "-q", "-fsSL", "--proto", "=https", "--connect-timeout", "6",
+    cmd = ["curl", "-q", "--http1.1", "-fsSL", "--proto", "=https", "--connect-timeout", "6",
            "--max-time", "120" if path else "12"]
     if path:
         cmd.extend(["--retry", "1", "-o", str(path)])
@@ -34,7 +35,13 @@ def fetch(url, path=None):
 
 
 def latest():
-    data = json.loads(fetch(f"https://api.github.com/repos/{UPSTREAM}/releases/latest"))
+    endpoint = f"repos/{UPSTREAM}/releases/latest"
+    try:
+        data = json.loads(fetch(f"https://api.github.com/{endpoint}"))
+    except sp.CalledProcessError:
+        if not shutil.which("gh"):
+            raise
+        data = json.loads(sp.check_output(["gh", "api", "--hostname", "github.com", endpoint], timeout=15))
     if data.get("draft") or data.get("prerelease"):
         raise ValueError("not a stable release")
     version(data["tag_name"])
@@ -62,7 +69,9 @@ def plan(release, arch, active=None):
         files = PIN if mode == "pinned" else {}
     else:
         raise ValueError("no compatible official Mac release")
-    if installed == tag and (active["mode"] == mode or active["mode"] == "official"
+    refresh_pin = (mode == "pinned" and active and active["mode"] == "pinned"
+                   and active.get("version") == BASE + "-intel.1")
+    if installed == tag and not refresh_pin and (active["mode"] == mode or active["mode"] == "official"
                              or (mode == "pinned" and active["mode"] == "build_intel")):
         return {"action": "none", "latest": tag}
     return {"action": mode, "latest": tag, "files": files,
@@ -100,7 +109,7 @@ def build(tag, src, dest, *, resume=False, patch=PATCH):
     env.update(CGO_ENABLED="0", GOWORK="off", GIT_TERMINAL_PROMPT="0",
                COOKIES_PATH=str(dest / "no-session.json"))
     if not resume:
-        sp.run(["git", "clone", "--depth=1", "--branch", tag, "--single-branch",
+        sp.run(["git", "-c", "http.version=HTTP/1.1", "clone", "--depth=1", "--branch", tag, "--single-branch",
                 f"https://github.com/{UPSTREAM}.git", str(src)], env=env, check=True, timeout=180)
     def git(*args):
         return sp.check_output(["git", *args], cwd=src, env=env, text=True).strip()
@@ -124,7 +133,9 @@ def build(tag, src, dest, *, resume=False, patch=PATCH):
                              cwd=src, env=env, timeout=180, text=True)
     if f"--- PASS: {test} " not in output:
         raise RuntimeError("Intel Chrome integration test skipped or missing")
-    ver = tag + "-intel.1"
+    sp.run(["go", "test", "-mod=readonly", "-tags=integration", ".", "-run",
+            "^TestDianConversation$", "-count=1"], cwd=src, env=env, timeout=90, check=True, stdout=sys.stderr)
+    ver = tag + "-intel.2"
     for name, package in (("mcp", "."), ("login", "./cmd/login")):
         flags = "-s -w" + (" -X main.version=" + ver if name == "mcp" else "")
         run("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", flags,

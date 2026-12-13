@@ -34,7 +34,7 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 
 | 阶段 | 来源 | 平台职责 | 必须产出 |
 | --- | --- | --- | --- |
-| 目的地发现 | 小红书 | 发现近期分区、节奏、排队和踩雷；**区间交通核查与难题优先问**；内置点点 AI 检索合集可与用户对接 | 候选区域、体验风险与区间交通实况 |
+| 目的地发现 | 小红书 | 点点 AI 汇总分区、餐饮、排队、景区接驳及拼车经验，Agent 核验原帖和评论 | 候选区域、体验风险和非标准接驳线索 |
 | 规则确认 | 官方与运营方 | 确认开放、预约、票务、临时通知、天气和交通规则 | 决定能不能去的硬事实 |
 | 路线落地 | 高德地图 | 确认 POI、坐标、距离、路线和通勤时长 | 可执行的地点顺序与移动时间 |
 | 餐饮筛选 | 美团攻略 | 围绕已确定区域建立餐厅候选池 | 菜系、预算和用餐场景候选 |
@@ -51,12 +51,12 @@ description: 面向中国大陆行程的旅行规划、行前复核与临场调�
 在 macOS 上，从当前 `SKILL.md` 所在目录执行 `python3 scripts/xhs.py preflight`，Codex、ZCode 和其他可运行脚本的 Agent 都走相同入口。按 [共享服务与升级](references/xhs-shared.md) 处理 JSON 结果。
 
 - 返回 `build_intel` 时，当前 Agent 必须执行 `python3 scripts/xhs.py upgrade <latest>`，从上游稳定标签移植 Intel 适配、测试、切换共享版本。遇补丁冲突按文档修复并复测。返回 `official` 或 `pinned` 时执行同一升级命令。
-- 更新失败要告知用户并核验保留版本。预检通过仅代表服务可用。检索统一走 `python3 scripts/xhs.py call`，不要另起实例或误用旧端口。登录失效、验证挑战或检索不可用时遵守个人红线。
+- 更新失败要告知用户并核验保留版本。预检通过仅代表服务可用。小红书统一走共享入口 `python3 scripts/xhs.py`。先用 `call check_login_status` 确认登录，再按 [小红书研究](references/xhs-research.md) 调用 `research food|transit|area` 让点点整理线索，使用 `call search_feeds` 和 `call get_feed_detail` 核查原帖。**评论区必看**。不要求用户手动跑点点，不另开浏览器或旧端口。登录失效或出现验证挑战立即暂停。
 - `setup_required` 表示本机尚未启用。按已获授权配置，无安装授权时先说明。非 macOS 使用宿主现有能力。
 
 ## 国内 OTA 与交通
 
-规划、复核酒店、火车、航班或景点门票时，先在本 Skill 目录运行 `python3 scripts/ota.py status`，再按 [国内 OTA 查询与比价](references/domestic-ota.md) 运行 `search hotel|train|flight|ticket`。同一组条件优先查飞猪、同程、携程问道、美团酒旅。长途交通先用 OTA 找班次、换乘、余票和票价，铁路规则与最终售票状态回 12306 核对，航班规则回航司。市内交通仍用高德。酒旅授权不能冒充美团餐饮实查。
+规划、复核酒店、火车、航班或景点门票时，先在本 Skill 目录运行 `python3 scripts/ota.py status`，再按 [国内 OTA 查询与比价](references/domestic-ota.md) 运行 `search hotel|train|flight|ticket`。同一组条件优先查飞猪、同程、携程问道、美团酒旅。火车和航班先用 OTA 查班次、余票和票价，铁路回 12306、航班回航司核实。市内公交、地铁和步行用高德。景区直通车、旅游专线和县际班车先问点点找线索，再向运营方或景区确认。拼车体验、实际上车点和避坑先查小红书原帖与评论。酒旅授权不能冒充美团餐饮实查。
 
 按平台读取结果。缺配置或授权失效时，提示受影响的平台、授权入口和本地 `set-key` 命令，不回显凭据，不要求用户发密钥到聊天。保留已成功的渠道。候选起价、脱敏价、不同入住条件、AI 参考价与指定日期可订价分开列，只在同条件实付已核实时比较高低。
 
@@ -210,7 +210,7 @@ python3 scripts/check_plan.py trip.json --html trip.html --markdown trip.md
 
 在标准流程之上叠加以下定制，冲突时以定制为准：
 
-- **检索红线**：小红书与高德不可降级，降级即中止提醒；善用小红书点点 AI 合集作为输入（见 [references/user-playbook.md](references/user-playbook.md) 与 [references/xhs-research.md](references/xhs-research.md)）。
+- **检索红线**：小红书与高德不可降级。点点负责归纳，Agent 负责核对原帖、读评论和确认硬事实（见 [references/user-playbook.md](references/user-playbook.md) 与 [references/xhs-research.md](references/xhs-research.md)）。
 - **美食推荐**：每餐 1-2 个就近推荐（小红书甄别 + 高德评分双核），早餐"合适且近"才推，景区内可不推（见 [references/meal-recommendations.md](references/meal-recommendations.md)）。
 - **双版本交付（强制）**：仅最终交付时同时产出交互版与静态展开版，各按其版式规范——交互版（行动清单 + 攻略穿插 + 亮色锁定 + 隐藏行程信息悬浮按钮 + **在已授权的分享范围内发布 GitHub Pages 并返回验证链接**）与静态展开版（零 JS、节点全带 📍导航、只留每日行程 + 预算），版式基准、Pages 发布流程与工程纪律（改前归档、断言先行、fresh read、火车段入车站 POI）见 [references/user-playbook.md](references/user-playbook.md)。
 

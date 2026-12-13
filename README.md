@@ -19,7 +19,7 @@
 
 > **本仓库是个人定制 fork**（基于上游 [SquirrelSong5/travel-planner-skill](https://github.com/SquirrelSong5/travel-planner-skill) v3.3.0）。定制差异见 [references/user-playbook.md](references/user-playbook.md)，要点：
 > ① **小红书与高德不可降级**——任一不可用即中止并提醒，不用低质替代继续；
-> ② 小红书扩展为区间交通核查与难题优先源，善用内置**点点 AI** 检索合集与用户对接；
+> ② 共享 MCP 调用小红书**点点 AI** 汇总目的地、美食与接驳线索，入围候选必查原帖和评论。火车、航班查 OTA 与运营方，市内看高德，专线和拼车经验看小红书；
 > ③ **美食推荐规范**：每餐 1-2 个就近推荐（小红书甄别广告+评论区信息 + 高德评分/人均/距离双核落店），早餐"合适且近"才推、景区内可不推；
 > ④ **双版本交付版式**：交互版（行动清单+攻略穿插+亮色锁定）与静态展开版（零 JS、时间线节点全带 📍高德导航、只留每日行程+预算）。
 
@@ -110,7 +110,7 @@ git clone https://github.com/sisyphus87/travel-planner-skill.git travel-planner
 
 - **网页搜索或浏览器**：查询官方通知、OTA 页面和餐饮攻略，通常由 Agent 自带；
 - **高德地图 MCP**：查询 POI、坐标和路线，见[高德官方接入文档](https://lbs.amap.com/api/mcp-server/gettingstarted)；
-- **共享小红书 MCP**在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后每次调用检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](references/xhs-shared.md)。
+- **共享小红书 MCP**在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后进入实查前检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](references/xhs-shared.md)。
 
 <details>
 <summary>本地验证与渲染</summary>

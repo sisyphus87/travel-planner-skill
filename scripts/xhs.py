@@ -1,4 +1,4 @@
-"""One private, read-only travel client for all local agents on macOS."""
+"""One private travel research client for all local agents on macOS."""
 import argparse
 import fcntl
 import http.client
@@ -16,11 +16,13 @@ import tempfile
 import time
 
 import xhs_build as builds
+from xhs_prompts import make_question
 
 HOME = Path.home() / ".local/share/travel-planner/xhs"
 PORT = 18061
 HOST = "127.0.0.1"
-TOOLS = ("check_login_status", "search_feeds", "get_feed_detail")
+BASE_TOOLS = ("check_login_status", "search_feeds", "get_feed_detail")
+TOOLS = BASE_TOOLS + ("ask_diandian",)
 
 
 def arch():
@@ -66,8 +68,9 @@ def probe(port, key, expected):
     rpc(port, key, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                                  "clientInfo": {"name": "travel-planner", "version": "1"}})
     names = {item["name"] for item in rpc(port, key, "tools/list")["tools"]}
-    if not set(TOOLS) <= names:
+    if not set(BASE_TOOLS) <= names:
         raise RuntimeError("missing travel tools")
+    return tuple(tool for tool in TOOLS if tool in names)
 
 
 def free(port):
@@ -88,8 +91,8 @@ def start(binary, ver, port, key, cwd):
             if proc.poll() is not None:
                 raise RuntimeError("MCP exited during startup, check Chrome and architecture")
             try:
-                probe(port, key, ver)
-                return proc
+                available = probe(port, key, ver)
+                return proc, available
             except ConnectionRefusedError:
                 time.sleep(.1)
         raise RuntimeError("MCP startup timed out")
@@ -103,8 +106,10 @@ def start(binary, ver, port, key, cwd):
 def smoke(binary, ver):
     with tempfile.TemporaryDirectory(dir=HOME) as tmp:
         port = free(0)
-        proc = start(binary, ver, port, secrets.token_hex(32), Path(tmp))
+        proc, available = start(binary, ver, port, secrets.token_hex(32), Path(tmp))
         try:
+            if ver.endswith("-intel.2") and "ask_diandian" not in available:
+                raise RuntimeError("missing ask_diandian")
             try:
                 rpc(port, "invalid", "tools/list")
             except RuntimeError as exc:
@@ -134,14 +139,14 @@ def managed(active):
 def ensure(state):
     active = state["active"]
     if managed(active):
-        probe(PORT, state["token"], active["version"])
-        return
+        return probe(PORT, state["token"], active["version"])
     binary = HOME / active["bin"]
     if builds.sha(binary) != active["sha256"]:
         raise RuntimeError("installed MCP integrity check failed")
-    proc = start(binary, active["version"], PORT, state["token"], HOME)
+    proc, available = start(binary, active["version"], PORT, state["token"], HOME)
     active["pid"] = proc.pid
     write(HOME / "state.json", state)
+    return available
 
 
 def stop(active):
@@ -193,7 +198,7 @@ def install(state, job, machine, resume=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("cmd", choices=("enable", "preflight", "upgrade", "rollback", "call", "status"))
+    parser.add_argument("cmd", choices=("enable", "preflight", "upgrade", "rollback", "call", "research", "status"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
@@ -216,18 +221,23 @@ def main():
                 raise ValueError("target changed, rerun preflight")
             job = builds.plan(release, machine, state.get("active"))
             install(state, job, machine, args.resume)
-        ensure(state)
-        if args.cmd == "call":
-            if args.value not in TOOLS:
-                raise ValueError("only read-only travel tools allowed")
+        available = ensure(state)
+        if args.cmd in ("call", "research"):
+            tool = "ask_diandian" if args.cmd == "research" else args.value
+            if tool not in TOOLS:
+                raise ValueError("only travel research tools allowed")
+            if tool not in available:
+                raise RuntimeError("tool unavailable in this MCP version: " + tool)
             params = json.load(sys.stdin)
             if not isinstance(params, dict):
                 raise ValueError("expected JSON object on stdin")
+            if args.cmd == "research":
+                params = {"question": make_question(args.value, params)}
             return rpc(PORT, state["token"], "tools/call",
-                       {"name": args.value, "arguments": params}, timeout=150)
+                       {"name": tool, "arguments": params}, timeout=150)
         a = state["active"]
         result = dict(version=a["version"], pid=a["pid"], endpoint=f"http://{HOST}:{PORT}/mcp",
-                      session_file=(HOME / "cookies.json").is_file(), tools=TOOLS)
+                      session_file=(HOME / "cookies.json").is_file(), tools=available)
         if args.cmd == "preflight":
             try:
                 result.update(builds.plan(builds.latest(), machine, a))

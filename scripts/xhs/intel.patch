@@ -241,6 +241,309 @@ index 05163e8..a993395 100644
  	defer b.Close()
  
  	page := b.NewPage()
+diff --git a/diandian.go b/diandian.go
+new file mode 100644
+index 0000000..40ddf7d
+--- /dev/null
++++ b/diandian.go
+@@ -0,0 +1,228 @@
++package main
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"strings"
++	"time"
++	"unicode/utf8"
++
++	"github.com/go-rod/rod"
++	"github.com/go-rod/rod/lib/input"
++	"github.com/modelcontextprotocol/go-sdk/mcp"
++)
++
++type diandianArgs struct {
++	Question string `json:"question" jsonschema:"只输入公开的研究问题，提问会在小红书账号中创建对话，不得发送凭据或私人资料"`
++}
++
++func registerDiandian(server *mcp.Server) {
++	mcp.AddTool(server, &mcp.Tool{
++		Name: "ask_diandian", Description: "在小红书官方点点新对话中提问一次，返回回答和可见笔记链接。回答仅作线索，须另查原帖和评论。可能留下聊天历史。",
++		Annotations: &mcp.ToolAnnotations{Title: "问点点", ReadOnlyHint: false, DestructiveHint: boolPtr(false), IdempotentHint: false},
++	}, withPanicRecovery("ask_diandian", func(ctx context.Context, _ *mcp.CallToolRequest, args diandianArgs) (*mcp.CallToolResult, any, error) {
++		result, err := askDiandian(ctx, args.Question)
++		var text string
++		if err != nil {
++			text = err.Error()
++		} else {
++			raw, _ := json.Marshal(result)
++			text = string(raw)
++		}
++		return &mcp.CallToolResult{IsError: err != nil, Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
++	}))
++}
++
++type dianSource struct {
++	Title string `json:"title"`
++	URL   string `json:"url"`
++}
++type dianResult struct {
++	Answer  string       `json:"answer"`
++	Sources []dianSource `json:"sources"`
++}
++type dianState struct {
++	dianResult
++	Problem string `json:"problem"`
++	Ready   bool   `json:"ready"`
++	Busy    bool   `json:"busy"`
++	Echo    string `json:"echo"`
++}
++
++func openDian(p *rod.Page) error {
++	if err := p.Navigate("https://www.xiaohongshu.com/explore"); err != nil {
++		return errors.New("无法打开小红书首页")
++	}
++	// Enter from the official sidebar. Direct links can redirect to Explore or load history.
++	for step, selector := range []string{`a.link-wrapper[href^="/ai_chat"]`, `button[title="新对话"]`} {
++		// Wait for the signed-in shell, then for chat history hydration. Clicking
++		// the initial skeleton can navigate away or replace a fresh draft.
++		if step == 0 {
++			if _, err := p.Timeout(30 * time.Second).Element(".main-container .user .link-wrapper .channel"); err != nil {
++				return errors.New("未确认小红书登录，请检查账号或验证提示，停止查询")
++			}
++		} else {
++			if _, err := p.Timeout(30 * time.Second).Element(".chat-container"); err != nil {
++				return errors.New("点点对话未加载，请检查网络或验证提示，停止查询")
++			}
++			t := time.Now()
++			for time.Since(t) < 12*time.Second {
++				ready, err := p.Eval(`()=>!!document.querySelector('.chat-container .user-message__text')`)
++				if err != nil {
++					return errors.New("点点页面初始化失败，未提交")
++				}
++				if ready.Value.Bool() {
++					break
++				}
++				time.Sleep(400 * time.Millisecond)
++			}
++		}
++		time.Sleep(1500 * time.Millisecond)
++		button, err := p.Timeout(10 * time.Second).Element(selector)
++		if err != nil || button.WaitVisible() != nil {
++			return errors.New("点点入口不可用，请核实登录或验证提示，停止查询")
++		}
++		ok, err := p.Eval(`()=>location.origin==='https://www.xiaohongshu.com' && !Array.from(document.querySelectorAll('.login-modal,.login-container,.captcha-container,.verify-container')).some(e=>e.getClientRects().length)`)
++		if err != nil || !ok.Value.Bool() {
++			return errors.New("点点需要登录或验证，请停止查询")
++		}
++		if err := button.Click("left", 1); err != nil {
++			return errors.New("无法打开独立的点点对话，未提交")
++		}
++	}
++	return nil
++}
++
++const dianField = ".ai-chat-welcome textarea:not([aria-hidden=true])"
++const dianDOM = `(field) => {
++ if (!document.body) return {ready:false,busy:true}
++ const visible=e=>!!(e && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden')
++ const shown=s=>Array.from(document.querySelectorAll(s)).some(visible)
++ if (shown('.login-modal,.login-container,.login-modal-container')) return {problem:'需要在小红书官方页面登录，请停止查询'}
++ if (shown('.captcha-container,.verify-container,iframe[src*="captcha"],[class*="captcha-modal"]') ||
++     /安全验证|访问频繁|访问受限|异常访问|请完成验证/.test(document.title+' '+document.body.innerText.slice(0,600))) return {problem:'小红书要求验证或限制访问，请停止查询'}
++ const chat=document.querySelector('.chat-container')
++ const msg=chat?.querySelector('.ai-message')
++ if ((chat?.querySelectorAll('.user-message__text').length||0)>1) return {problem:'并非独立的新对话，请勿重复提交'}
++ const echo=chat?.querySelector('.user-message__text')?.innerText?.trim()||''
++ const ready=visible(document.querySelector(field))&&!echo
++ if (chat && /发送失败|网络异常|系统繁忙|服务暂不可用|生成失败/.test(chat.innerText))
++    return {problem:'点点返回发送或生成错误，未取到回答，请勿自动重发'}
++ const busy=shown('.submit-button-wrapper.pause-mode,.xhs-thinking-carousel__loading,.user-message-sending') ||
++   (chat?.innerText||'').includes('发送结果确认中')
++ if(!msg) return {ready,echo,busy:true}
++ const answer=Array.from(msg.querySelectorAll('.xhs-ai-md-container')).filter(visible).map(e=>e.innerText.trim()).filter(Boolean).join('\n')
++ const sources=[]
++ for(const a of msg.querySelectorAll('a[href]')){
++    const u=new URL(a.href,location.href)
++    if(u.protocol!=='https:' || !/^(www\.)?xiaohongshu\.com$/.test(u.hostname)) continue
++    const m=u.pathname.match(/^\/(?:explore|discovery\/item|search_result)\/([a-f0-9]{24})\/?$/i)
++    if(!m)continue
++    const url='https://www.xiaohongshu.com/explore/'+m[1]
++    if(!sources.some(s=>s.url===url)) sources.push({title:a.innerText.trim().slice(0,160),url})
++ }
++ for (const e of msg.querySelectorAll('.xhs-ai-sq-title')){
++    const title=e.innerText.trim().slice(0,160)
++    if (title && !sources.some(s=>s.title===title)) sources.push({title,url:''})
++ }
++ return {ready,echo,busy,answer,sources}
++}`
++
++func readDian(p *rod.Page) (dianState, error) {
++	var s dianState
++	v, err := p.Eval(dianDOM, dianField)
++	if err != nil {
++		return s, errors.New("点点页面不可读，请勿重复提交")
++	}
++	if err = json.Unmarshal([]byte(v.Value.JSON("", "")), &s); err != nil {
++		return s, errors.New("点点页面格式变化，未取得回答")
++	}
++	if s.Problem != "" {
++		return s, errors.New(s.Problem)
++	}
++	return s, nil
++}
++
++func askDiandian(ctx context.Context, question string) (dianResult, error) {
++	var result dianResult
++	question = strings.TrimSpace(question)
++	if question == "" || utf8.RuneCountInString(question) > 1000 {
++		return result, errors.New("问题应为 1–1000 字")
++	}
++	ctx, cancel := context.WithTimeout(ctx, 115*time.Second)
++	defer cancel()
++	err := withBrowserPage(func(page *rod.Page) error {
++		p := page.Context(ctx)
++		if err := openDian(p); err != nil {
++			return err
++		}
++		return runDian(p, question, &result)
++	})
++	return result, err
++}
++
++func runDian(p *rod.Page, question string, out *dianResult) error {
++	start := time.Now()
++	var readyAt time.Time
++	for {
++		state, err := readDian(p)
++		if err != nil {
++			return err
++		}
++		if state.Echo != "" {
++			return errors.New("已有对话，未发送新问题")
++		}
++		if state.Ready {
++			if readyAt.IsZero() {
++				readyAt = time.Now()
++			}
++			if time.Since(readyAt) > 2*time.Second {
++				break
++			}
++		} else {
++			readyAt = time.Time{}
++		}
++		if time.Since(start) > 16*time.Second {
++			return errors.New("未找到点点新对话，请检查账号登录和功能可用性")
++		}
++		select {
++		case <-p.GetContext().Done():
++			return p.GetContext().Err()
++		case <-time.After(350 * time.Millisecond):
++		}
++	}
++	field, err := p.Timeout(5 * time.Second).Element(dianField)
++	if err != nil || field.Input(question) != nil {
++		return errors.New("点点输入失败，未提交")
++	}
++	if err := field.Type(input.Enter); err != nil {
++		return errors.New("发送状态未知，请勿重复提交")
++	}
++	var prev string
++	var since time.Time
++	for {
++		select {
++		case <-p.GetContext().Done():
++			return errors.New("点点未在时限内确认回答，请勿自动重发")
++		case <-time.After(700 * time.Millisecond):
++		}
++		s, err := readDian(p)
++		if err != nil {
++			return err
++		}
++		if s.Busy || s.Answer == "" || strings.Join(strings.Fields(s.Echo), "") != strings.Join(strings.Fields(question), "") {
++			prev = ""
++			continue
++		}
++		if s.Answer != prev {
++			prev = s.Answer
++			since = time.Now()
++			continue
++		}
++		if time.Since(since) >= 2*time.Second {
++			*out = s.dianResult
++			return nil
++		}
++	}
++}
+diff --git a/diandian_integration_test.go b/diandian_integration_test.go
+new file mode 100644
+index 0000000..7cb8f49
+--- /dev/null
++++ b/diandian_integration_test.go
+@@ -0,0 +1,42 @@
++//go:build integration && darwin && amd64
++
++package main
++
++import (
++	"github.com/xpzouying/xiaohongshu-mcp/browser"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestDianConversation(t *testing.T) {
++	t.Setenv("COOKIES_PATH", filepath.Join(t.TempDir(), "none.json"))
++	b := browser.NewBrowser(true)
++	defer b.Close()
++	p := b.NewPage().Timeout(25 * time.Second)
++	defer p.Close()
++	p.MustNavigate("about:blank")
++	p.MustEval(`()=>{document.body.innerHTML='<div class="login-modal">登录</div>'}`)
++	if _, err := readDian(p); err == nil || !strings.Contains(err.Error(), "登录") {
++		t.Fatal("expected login stop", err)
++	}
++	p.MustEval(`()=>{document.body.innerHTML='<div class="ai-chat-welcome"><textarea hidden aria-hidden="true"></textarea><textarea></textarea></div>'
++ document.querySelector('textarea:not([hidden])').onkeydown=e=>{
++ if(e.key!=='Enter')return
++ const div=document.createElement('div');div.className='chat-container'
++ div.innerHTML='<div class="user-message__text"></div><div class="ai-message"><div class="xhs-ai-md-container">draft</div><div class="submit-button-wrapper pause-mode">生成中</div><a href="https://www.xiaohongshu.com/explore/1234567890abcdef12345678?secret=test">笔记</a><a href="https://example.org/">other</a></div>'
++ div.querySelector('.user-message__text').textContent=e.target.value;document.body.append(div)
++ setTimeout(()=>{div.querySelector('.pause-mode').remove(); div.querySelector('.xhs-ai-md-container').textContent='最终回答'},2600)
++ }}`)
++	var result dianResult
++	if err := runDian(p, "昆明美食", &result); err != nil {
++		t.Fatal(err)
++	}
++	if result.Answer != "最终回答" || len(result.Sources) != 1 || strings.Contains(result.Sources[0].URL, "?") {
++		t.Fatalf("unexpected result %+v", result)
++	}
++	if err := runDian(p, "另一个问题", &result); err == nil {
++		t.Fatal("reused previous conversation")
++	}
++}
+diff --git a/diandian_test.go b/diandian_test.go
+new file mode 100644
+index 0000000..6171870
+--- /dev/null
++++ b/diandian_test.go
+@@ -0,0 +1,15 @@
++package main
++
++import (
++	"context"
++	"strings"
++	"testing"
++)
++
++func TestDianInvalidQuestion(t *testing.T) {
++	for _, q := range []string{" ", strings.Repeat("菜", 1001)} {
++		if _, err := askDiandian(context.Background(), q); err == nil {
++			t.Fatal("accepted invalid question")
++		}
++	}
++}
 diff --git a/main.go b/main.go
 index bbcbb62..4e5b100 100644
 --- a/main.go
@@ -281,6 +584,18 @@ index bbcbb62..4e5b100 100644
  	configs.SetProxy(configs.ProxyFromEnv())
  
  	// 初始化服务
+diff --git a/mcp_server.go b/mcp_server.go
+index 744e902..286b392 100644
+--- a/mcp_server.go
++++ b/mcp_server.go
+@@ -192,6 +192,7 @@ func withPanicRecovery[T any](
+ 
+ // registerTools 注册所有 MCP 工具
+ func registerTools(server *mcp.Server, appServer *AppServer) {
++	registerDiandian(server)
+ 	// 工具 1: 检查登录状态
+ 	mcp.AddTool(server,
+ 		&mcp.Tool{
 diff --git a/service.go b/service.go
 index d0643ac..958f4f6 100644
 --- a/service.go

@@ -44,7 +44,7 @@ Playwright 是一种浏览工具，不是 travel-planner 的强制依赖。美�
 
 ## 共享小红书 MCP
 
-在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后每次调用检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](xhs-shared.md)。
+在 Mac 上可让 Codex、ZCode 等共用本机服务。首次授权后从 Skill 根目录运行 `python3 scripts/xhs.py enable`。之后进入实查前检查上游稳定版，缺少 Intel 包时由当前 Agent 构建。登录和验证由用户本人完成。详见[配置、更新与回退](xhs-shared.md)。
 
 ## 高德地图
 
