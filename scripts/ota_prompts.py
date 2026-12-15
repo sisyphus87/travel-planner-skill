@@ -8,7 +8,12 @@ def query_text(q):
     if kind == "hotel":
         text = f"{city} {q['name']}，{date}入住，{q['checkout']}离店，{q['rooms']}间，{q['adults']}成人。请列具体房型、床型、早餐、退改、含税总价及预订链接。"
     elif kind == "ticket":
-        text = f"{city} {q['name']} {date}成人门票，票种、开放时间、可售状态、价格和预约入口。"
+        text = (f"{city} {q['name']} {date}成人门票，请分别列单门票、优惠票和联票套餐，注明包含项目、"
+                "适用资格、可用日期、预约要求、退改、实付价和预订入口。讲解、接送等单项服务另列。")
+    elif kind == "train":
+        routes = "仅查中转换乘方案" if q.get("transfer_only") else "请列直达及可行的中转换乘方案"
+        text = (f"{date} {q['origin']}到{city}的火车，{routes}。逐段列车次、出发到达站和日期时刻、席别、余票、"
+                "每人票价，注明换乘间隔、是否换站、全程时长与合计票价。")
     else:
         text = f"{date} {q['origin']}到{city}的{KINDS[kind]}，请列班次、出发到达站点和时刻、席别或舱位、每人价格与余票。"
     if q.get("bed"):

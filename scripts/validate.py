@@ -29,8 +29,10 @@ from urllib.parse import urlparse
 
 if __package__:
     from .check_plan import check_journeys, minutes, weather_id
+    from .food_guide import food_index
 else:
     from check_plan import check_journeys, minutes, weather_id
+    from food_guide import food_index
 
 
 # ===== 字段兼容（POI 坐标可能叫 location / [lng,lat] / lng+lat） =====
@@ -224,6 +226,11 @@ def _is_http_url(value: Any) -> bool:
 def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
     """阻断空计划、缺坐标、重复 idx 和无效 transport 端点。"""
     errors: list[str] = []
+    if isinstance(trip.get("days"), list):
+        try:
+            food_index(trip)
+        except ValueError as exc:
+            errors.append(str(exc))
     for field in ("trip_name", "city", "date_range"):
         if not str(trip.get(field) or "").strip():
             errors.append(f"缺 tripData.{field}")

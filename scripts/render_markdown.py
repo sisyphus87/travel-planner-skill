@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from check_plan import guard, public_only
 from render_guides import daily_guide, texts
+from food_guide import food_markdown
 
 
 PRIORITY_LABELS = {"must": "必须", "recommended": "建议", "optional": "可选"}
@@ -290,6 +291,8 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
                 lines.append(f"- **安全提醒：{_md_text(note.get('risk'))}** — {_md_text(note.get('action'))}")
             elif _text(note):
                 lines.append(f"- **安全提醒** — {_md_text(note)}")
+
+    lines.extend(food_markdown(trip))
 
     prebook = [item for item in trip.get("prebook") or [] if isinstance(item, dict)]
     if prebook:

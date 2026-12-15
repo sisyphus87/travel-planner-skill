@@ -98,6 +98,8 @@ def style_guide(page: str, design: Path | None = None) -> str:
     head = re.sub(r'<style id="(?:zx-light|zx-force-light|guide-theme)">.*?</style>\s*',
                   "", head, flags=re.S).replace(LINK, "")
     css = (ASSETS / "guide.css").read_text(encoding="utf-8")
+    if 'id="food-panel"' in body or 'class="sec fd-offline"' in body:
+        css += (ASSETS / "food.css").read_text(encoding="utf-8")
     css += "/* trip-design */\n" + custom
     head = head.rstrip() + '\n  <style id="guide-theme">\n' + css + '</style>\n'
 

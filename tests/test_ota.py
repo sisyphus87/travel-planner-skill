@@ -84,9 +84,9 @@ class DomesticOTA(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(set(calls), {"fliggy", "tongcheng"})
             self.assertTrue(rows[-1]["skipped"])
-            self.assertFalse(ota.ctrip_daily_limit("new-key", ota.dt.datetime.now(ota.CHINA).date()))
+            self.assertFalse(ota.daily_limit("ctrip", "hotel", "new-key", ota.dt.datetime.now(ota.CHINA).date()))
             tomorrow = ota.dt.datetime.now(ota.CHINA).date() + ota.dt.timedelta(days=1)
-            self.assertFalse(ota.ctrip_daily_limit(self.keys["ctrip"], tomorrow))
+            self.assertFalse(ota.daily_limit("ctrip", "hotel", self.keys["ctrip"], tomorrow))
 
     def test_rate_limit_is_not_a_quote_or_day_long_pause(self):
         for raw in ({"result":'{"error":"Per-token minute limit exceeded (5)."}'},
@@ -174,13 +174,87 @@ class DomesticOTA(unittest.TestCase):
             return {"result":"候选报价 " + key, "state":{"token":key}}
         output=io.StringIO()
         args=["ota","search","train","--date","2027-01-16","--city","郑州","--origin","杭州",
-              "--providers","ctrip","tongcheng"]
+              "--providers","tongcheng","ctrip"]
         with patch.object(ota,"credentials",return_value=self.keys), patch.object(ota,"call",side_effect=call), \
                 patch.object(sys,"argv",args), redirect_stdout(output):
             self.assertEqual(ota.main(),0)
         self.assertNotIn("fixture-",output.getvalue())
         self.assertNotIn("token",output.getvalue())
-        self.assertEqual([r["status"] for r in json.loads(output.getvalue())["results"]],["response","network_error"])
+        self.assertEqual([r["status"] for r in json.loads(output.getvalue())["results"]],["network_error","response"])
+
+    def test_train_and_ticket_stop_after_first_candidate_without_parallel_requests(self):
+        for kind, first, raw in [
+            ("train", "fliggy", {"data": {"itemList": [{"trainNo": "G1"}]}}),
+            ("ticket", "meituan", {"data": "景区成人票 80 元，双人联票 150 元"}),
+        ]:
+            with self.subTest(kind=kind), patch.object(ota, "call", return_value=raw) as call, \
+                    patch.object(ota.concurrent.futures, "ThreadPoolExecutor") as pool:
+                code, results = self.cli(kind)
+                self.assertEqual(code, 0)
+                self.assertEqual([r["provider"] for r in results], [first])
+                self.assertEqual([c.args[0] for c in call.call_args_list], [first])
+                pool.assert_not_called()
+
+    def test_train_skips_exhausted_channel_only_for_that_product(self):
+        def reply(p, key, q):
+            if p == "fliggy" and q["kind"] == "train":
+                return {"error": "今日查询额度已用尽"}
+            if p == "tongcheng":
+                return {"data": {"trainDataList": [{"trainList": [{"trainNo": "G3"}]}]}}
+            return {}
+
+        with patch.object(ota, "call", side_effect=reply) as call:
+            _, first = self.cli("train")
+            self.assertEqual([r["provider"] for r in first], ["fliggy", "tongcheng"])
+            self.assertTrue(first[0]["pause_recorded"])
+            _, second = self.cli("train")
+            self.assertTrue(second[0]["skipped"])
+            self.cli("flight", "--providers", "fliggy")
+            self.assertEqual([c.args[0] for c in call.call_args_list],
+                             ["fliggy", "tongcheng", "tongcheng", "fliggy"])
+            self.keys["fliggy"] = "fixture-changed"
+            self.cli("train")
+            self.assertEqual(call.call_args_list[-2].args[0], "fliggy")
+
+    def test_transfer_only_skips_direct_only_and_checks_explicit_order(self):
+        q = dict(kind="train", origin="杭州", city="郑州", date="2027-01-16", transfer_only=True)
+        self.assertEqual(ota.fly_args(q)[-2:], ["--journey-type", "2"])
+        self.assertIn("仅查中转", ota.query_text(q))
+        direct = {"data": {"itemList": [{"trainNo": "G1"}]}}
+        legs = [{"trainNo": "G2"}, {"trainNo": "G3"}]
+        transfer = {"data": {"trainDataList": [{"trainList": [{"segmentList": legs}]}]}}
+        with patch.object(ota, "call", side_effect=[direct, transfer]) as call:
+            _, results = self.cli("train", "--transfer-only")
+            self.assertEqual([r["provider"] for r in results], ["fliggy", "tongcheng"])
+            self.assertEqual(call.call_count, 2)
+        with patch.object(ota, "call", return_value=transfer) as call:
+            self.cli("train", "--providers", "tongcheng", "ctrip")
+            self.assertEqual([c.args[0] for c in call.call_args_list], ["tongcheng"])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.cli("ticket", "--transfer-only")
+
+    def test_ticket_only_falls_through_as_needed(self):
+        for first in ({"data": "暂无可售门票"}, {"error": "分钟限流"}, TimeoutError()):
+            with self.subTest(first=first), patch.object(ota, "call", side_effect=[
+                first, {"data": {"itemList": [{"title": "示例酒店景区门票"}]}}
+            ]) as call:
+                _, results = self.cli("ticket")
+                self.assertEqual([c.args[0] for c in call.call_args_list], ["meituan", "fliggy"])
+                self.assertEqual(results[-1]["status"], "ok")
+        with patch.object(ota, "call", return_value={"data": "暂无可售门票"}) as call:
+            self.cli("ticket", "--providers", "meituan")
+            self.assertEqual(call.call_count, 1)
+
+    def test_hotel_missing_on_one_platform_keeps_single_source_listing(self):
+        def reply(p, key, q):
+            return {"data": "示例民宿一晚 218 元"} if p == "meituan" else {}
+
+        with patch.object(ota, "call", side_effect=reply):
+            code, results = self.cli("hotel")
+        self.assertEqual(code, 0)
+        self.assertEqual([r["status"] for r in results], ["empty", "empty", "response", "empty"])
+        self.assertEqual(results[2]["text"], "示例民宿一晚 218 元")
+        self.assertEqual(ota.comparisons(results, self.hotel), [])
 
     def test_display_price_is_not_confirmed(self):
         masked = {"data":"1成人0儿童入住 **1晚共￥5XX** 未含税","code":0}

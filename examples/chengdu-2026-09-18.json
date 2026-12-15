@@ -5,6 +5,21 @@
   "n_days": "2 泊 3 日",
   "city": "成都",
   "summary": "川菜 + 熊猫 + 茶馆三日。春熙路酒店作锚点，去各区都顺；火锅选小巷本地店而非网红打卡。",
+  "food_guide": [
+    {"city":"成都","dish":"川味火锅","category":"正餐","area":"春熙路","name":"小龙翻大江（春熙店）","queue":"周末约 30–60 分钟"},
+    {"city":"成都","dish":"盖碗茶","category":"茶歇","area":"人民公园","name":"鹤鸣茶社","lng":104.061,"lat":30.6635,"days":[2],"per_person":"¥18–30"},
+    {"city":"成都","dish":"甜水面","category":"小吃","area":"宽窄巷子","name":"钟记甜水面","days":[2]},
+    {"city":"成都","dish":"串串香","category":"正餐","area":"春熙路","name":"小郡肝串串香（春熙路总店）","days":[1],"queue":"周末约 30–90 分钟"},
+    {"city":"成都","dish":"川菜小炒","category":"正餐","area":"宽窄巷子","name":"麻辣空间（宽窄巷子店）","specialty":"回锅肉、宫保鸡丁"},
+    {"city":"成都","dish":"主题简餐","category":"正餐","area":"熊猫基地","name":"基地外 熊猫主题餐厅"},
+    {"city":"成都","dish":"麻辣串串","category":"正餐","area":"春熙路","name":"马路边边麻辣串串（春熙店）","days":[1,2]},
+    {"city":"成都","dish":"家常川菜","category":"正餐","area":"望江","name":"蓉锦小馆（望江店）"},
+    {"city":"成都","dish":"麻辣火锅","category":"正餐","area":"春熙路","name":"蜀大侠火锅（春熙店）","days":[1]},
+    {"city":"成都","dish":"蛋烘糕","category":"小吃"},
+    {"city":"成都","dish":"红糖冰粉","category":"小吃"},
+    {"city":"成都","dish":"担担面","category":"小吃"},
+    {"city":"成都","dish":"三大炮","category":"小吃"}
+  ],
   "assumptions": [
     "2 名成年人同行，无已知无障碍、过敏或儿童约束",
     "航班尚未出票，示例以 18:00 返程航班计算缓冲"

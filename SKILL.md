@@ -1,6 +1,6 @@
 ---
 name: travel-planner
-description: 默认用于中国大陆行程编排、路线与住区选择、酒店负评及国内 OTA 比价、交通票务、天气预警、行前复核、临场调整和已有攻略更新或换肤。单项需求只处理该项。用户指定见好等其他路书时按指定技能执行。
+description: 默认用于中国大陆行程编排、路线与住区选择、酒店负评及国内 OTA 比价、当地美食与沿线餐厅、交通票务、天气预警、行前复核、临场调整和已有攻略更新或换肤。单项需求只处理该项。用户指定见好等其他路书时按指定技能执行。
 ---
 
 # 中国大陆旅行
@@ -14,7 +14,8 @@ description: 默认用于中国大陆行程编排、路线与住区选择、酒�
 | 选方向、定节奏、排多日草案 | [路线取舍](planning-guide.md#choices) · [分日编排](references/planning.md) | 有互斥方向先比较、推荐，等用户选定 |
 | 选住区、换酒店、查负评 | [酒店选择](references/hotel-planning.md) · [国内比价](references/domestic-ota.md) | 先看每日首末站，再给稳定编号的分店候选、同条件价格与真实住客负评。待选时停在清单 |
 | 查房价、航班、火车、门票或预算 | [按品类查 OTA](references/domestic-ota.md) · [计价与去重](references/price-research.md) | 交代适用条件、查询时间和未核项。单家受限只暂停该渠道，继续其他适用渠道和日期 |
-| 查景点、路线、接驳或餐饮 | [查证分工](planning-guide.md#research) · [高德路线](references/amap-mcp-usage.md) · [选餐厅](references/meal-recommendations.md) | 回答本次可行性、用时或选择。区分官方规则和体验 |
+| 查景点、路线、接驳 | [查证分工](planning-guide.md#research) · [高德路线](references/amap-mcp-usage.md) | 回答本次可行性、用时或选择。区分官方规则和体验 |
+| 找当地美食、选餐厅、临时换店 | [本地美食与每日用餐](references/meal-recommendations.md) | 分清全城探索和当餐选择。保留已定餐次，只按用户决定改路线与费用 |
 | 查天气、临行复核、现场求助 | [天气与预警](references/weather.md) · [时效与安全](references/recheck-and-safety.md) | 先解决当下问题，给可执行的备选和复核时间 |
 | 改日期、换站、撤销安排 | [修改范围](references/multi-turn-protocol.md) · [依赖复核](references/plan-checks.md) | 从最新底稿改起。只重查受影响的事实，要求更新成品时再定稿 |
 | 定稿、重新生成 | [交付条件](planning-guide.md#delivery) · [生成与验收](references/user-playbook.md) | 交付交互网页和静态展开版，简述变更、待核项与同步结果。按需导出 Markdown |

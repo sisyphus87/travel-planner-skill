@@ -8,6 +8,7 @@ import re
 
 from check_plan import public_only
 from render_guides import guide_html
+from food_guide import food_html
 from render_markdown import _plan_b_items, _price, MODE_LABELS
 from style_guide import ASSETS, style_guide
 from validate import get_loc
@@ -104,5 +105,6 @@ def render_offline(trip, design=None):
     page = Template((ASSETS/"offline.html").read_text(encoding="utf-8")).substitute(
         title=e(trip["trip_name"]), meta=e(" · ".join(str(x) for x in (trip.get("date_range"),trip.get("n_days"),trip.get("city")) if x)),
         days="".join(render_day(trip,d) for d in trip["days"]),
+        food=food_html(trip),
         budget=render_budget(trip.get("budget_summary") or {}))
     return style_guide(page,design)

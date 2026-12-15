@@ -18,8 +18,9 @@ from urllib.parse import urlparse
 from check_plan import guard, public_only, page_data
 from render_checklist import digest, render_checklist, trip_key
 from render_guides import guide_html
+from food_guide import food_html
 
-from style_guide import LINK, style_guide, trip_design
+from style_guide import ASSETS, LINK, style_guide, trip_design
 from trip_slug import trip_paths
 
 
@@ -69,7 +70,10 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None) -> str:
         "{{HOTEL_WHY}}": hotel.get("why", ""),
         "{{HOTEL_AMAP_URI}}": safe_url(hotel.get("amap_uri", "#")),
     }
-    components = render_checklist(trip)
+    checklist = render_checklist(trip)
+    components = food_html(trip, checklist)
+    food_script = (ASSETS / "food.js").read_text(encoding="utf-8") if components != checklist else ""
+    html = html.replace("/* FOOD_MODULE */", food_script)
     for i,day in enumerate(trip.get("days") or [],1):
         guide = guide_html(day,interactive=True)
         if guide:

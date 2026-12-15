@@ -36,6 +36,8 @@ class QueryPrompts(unittest.TestCase):
     def test_ticket_and_transport_are_distinct(self):
         q = dict(self.query, kind="ticket", name="示例景区")
         ticket = ota.query_text(q)
+        for term in ("优惠票", "联票", "适用资格", "实付价", "退改"):
+            self.assertIn(term, ticket)
         self.assertEqual(ota.fly_args(q), ["keyword-search", "--query", ticket])
         for value in (q["city"], q["name"], q["date"]):
             self.assertIn(value, ticket)
@@ -45,3 +47,4 @@ class QueryPrompts(unittest.TestCase):
                 self.assertIn(value, text)
             self.assertNotIn(q["private_note"], text)
             self.assertNotIn(q["name"], text)
+            self.assertEqual("换乘间隔" in text, kind == "train")

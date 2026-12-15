@@ -1661,10 +1661,11 @@
         return `https://uri.amap.com/navigation?from=${f.lng},${f.lat},${fromName}&to=${t.lng},${t.lat},${toName}&mode=${amapMode(mode)}&callnative=1`;
       }
 
-      /** 推荐餐厅导航链接：用 meal 自带坐标（无坐标不生成）；店名取「（」和「·」前的短名 */
+      /** 保留完整分店名，导航只使用有效的门店坐标。 */
       function mealNavUrl(m) {
-        if (m && typeof m.lng === 'number' && typeof m.lat === 'number') {
-          const nm = (String(m.name).split('（')[0].split('·')[0]) || m.name;
+        if (m && Number.isFinite(m.lng) && Number.isFinite(m.lat) &&
+            m.lng >= 73 && m.lng <= 136 && m.lat >= 3 && m.lat <= 54) {
+          const nm = m.name;
           return `https://uri.amap.com/navigation?to=${m.lng},${m.lat},${encodeURIComponent(nm)}&mode=car&coordinate=gaode&callnative=1`;
         }
         return '';
@@ -3227,6 +3228,9 @@
         document.head.appendChild(script);
       }
 
+      let updateFoodDay;
+      /* FOOD_MODULE */
+
       function showDay(dayIdx) {
         document.querySelectorAll('.tab').forEach(t => {
           const isActive = parseInt(t.dataset.day) === dayIdx;
@@ -3234,6 +3238,7 @@
           t.setAttribute('aria-selected', isActive);
         });
         renderDayPanel(dayIdx);
+        updateFoodDay?.(D.days[dayIdx - 1]);
         updateMap(dayIdx);
       }
 

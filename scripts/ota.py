@@ -45,7 +45,7 @@ TRANSPORT = ("fliggy", "tongcheng", "ctrip")
 PROVIDERS = {
     "flight": TRANSPORT, "train": TRANSPORT,
     "hotel": ("tongcheng", "fliggy", "meituan", "ctrip"),
-    "ticket": (*TRANSPORT, "meituan"),
+    "ticket": ("meituan", *TRANSPORT),
 }
 CHINA = dt.timezone(dt.timedelta(hours=8))
 DAILY_LIMIT = re.compile(
@@ -134,7 +134,10 @@ def fly_args(q):
         if q.get("bed"):
             args += ["--hotel-bed-types", q["bed"]]
         return args
-    return ["search-"+kind, "--origin", q["origin"], "--destination", city, "--dep-date", date]
+    args = ["search-"+kind, "--origin", q["origin"], "--destination", city, "--dep-date", date]
+    if kind == "train" and q.get("transfer_only"):
+        args += ["--journey-type", "2"]
+    return args
 
 
 def call(provider, key, q):
@@ -272,7 +275,10 @@ def parse(p, q, raw):
         error = error_result(content[:160])
         if error:
             return error
-        if re.search(r"未找到符合|没有查到符合|暂无符合|未查询到符合", content[:80]):
+        if re.search(r"未找到符合|没有查到符合|暂无符合|未查询到符合", content[:80]) or (
+                kind in ("train", "ticket") and re.fullmatch(
+                    r"(?:很抱歉[，, ]*)?(?:暂无|没有|未找到|未查到|未查询到)(?:相关|可售|可用)?(?:门票|票种|车次|结果|产品|商品|方案|数据|信息)[。！! ]*",
+                    content.strip())):
             return {"status":"empty"}
         # Provider prose can contain links, approximations, or conflicting claims.
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", content)
@@ -286,6 +292,8 @@ def parse(p, q, raw):
             flags.append("occupancy_conflict")
         if kind == "hotel" and re.search("未含税|未含税费|税费另计|不含税", text):
             flags.append("tax_excluded")
+        if not text.strip():
+            return {"status":"empty"}
         return {"status":"response", "flags":flags, "text":text.strip()}
     data = raw.get("data") or {}
     if p == "fliggy":
@@ -314,9 +322,12 @@ def parse(p, q, raw):
     return result
 
 
-def ctrip_daily_limit(key, day, *, record=False):
-    # One private marker shared by CLI invocations. Rotate with the day or credential.
-    marker = RUNTIME / "ctrip-daily-limit"
+def daily_limit(provider, kind, key, day, *, record=False):
+    # Ctrip reports a per-token limit. Other providers may meter products separately.
+    if provider not in OTA or kind not in KINDS:
+        return False
+    scope = provider if provider == "ctrip" else f"{provider}-{kind}"
+    marker = RUNTIME / f"{scope}-daily-limit"
     fingerprint = hashlib.sha256(f"{day}:{key}".encode()).hexdigest()
     try:
         if record:
@@ -334,7 +345,7 @@ def lookup(p, keys, q):
             "checked_at":now.isoformat(timespec="seconds")}
     if not keys[p]:
         return {**meta, "status":"missing", "action":LINKS[p]}
-    if p == "ctrip" and ctrip_daily_limit(keys[p], now.date()):
+    if daily_limit(p, q["kind"], keys[p], now.date()):
         return {**meta, "status":"quota", "quota_period":"day", "skipped":True}
     try:
         result = parse(p, q, call(p, keys[p], q))
@@ -350,7 +361,7 @@ def lookup(p, keys, q):
     except urllib.error.HTTPError as exc:
         result = {"status":{401:"reauthorize",403:"access_denied",429:"quota"}.get(exc.code,"http_error"),
                   "http_status":exc.code}
-        if p == "ctrip" and exc.code == 429:
+        if p in OTA and exc.code == 429:
             try:
                 error = error_result(exc.read(2048).decode("utf-8", errors="replace"))
                 if error and error.get("quota_period"):
@@ -367,14 +378,45 @@ def lookup(p, keys, q):
         result = {"status":"format_error"}
     if result["status"] in ("reauthorize","trial"):
         result["action"] = LINKS[p]
-    if p == "ctrip" and result.get("quota_period") == "day":
-        result["pause_recorded"] = ctrip_daily_limit(keys[p], now.date(), record=True)
+    if p in OTA and result.get("quota_period") == "day":
+        result["pause_recorded"] = daily_limit(p, q["kind"], keys[p], now.date(), record=True)
     return {**meta, **result}
+
+
+def has_candidate(result, q):
+    """Stop at a lead, not a verified fare. Check provider prose separately."""
+    if result["status"] == "response":
+        return bool(result.get("text", "").strip())
+    if result["status"] != "ok":
+        return False
+    for row in result.get("rows", []):
+        if q["kind"] == "ticket":
+            if isinstance(row.get("name"), str) and q["name"] in row["name"]:
+                return True
+            continue
+        legs = row.get("segments", [])
+        if len(legs) < (2 if q.get("transfer_only") else 1):
+            continue
+        departure = legs[0].get("dep_time") or ""
+        if not isinstance(departure, str):
+            continue
+        if re.match(r"^\d{4}-\d\d-\d\d", departure) and departure[:10] != q["date"]:
+            continue
+        if all(leg.get("number") for leg in legs):
+            return True
+    return False
 
 
 def search(providers, keys, q):
     pending = list(providers)
     results = []
+    if q["kind"] in ("train", "ticket"):
+        for provider in pending:
+            result = lookup(provider, keys, q)
+            results.append(result)
+            if has_candidate(result, q):
+                break
+        return results
     if q["kind"] == "hotel" and "tongcheng" in pending:
         pending.remove("tongcheng")
         results.append(lookup("tongcheng", keys, q))
@@ -435,8 +477,9 @@ def main():
     sub.add_argument("--bed", choices=("king","twin","multi"))
     sub.add_argument("--rooms", type=int)
     sub.add_argument("--adults", type=int)
+    sub.add_argument("--transfer-only", action="store_true", help="火车只找中转换乘方案")
     sub.add_argument("--providers", nargs="+", choices=OTA,
-                     help="限定查询渠道。酒店优先同程，美团仅适用于酒店和景点门票")
+                     help="限定查询渠道。火车和门票按给定顺序逐家查，有候选即停。酒店优先同程")
     args = parser.parse_args()
     keys = credentials()
     if args.cmd == "install-flyai":
@@ -470,6 +513,8 @@ def main():
             parser.error("日期须为 YYYY-MM-DD，酒店必须提供 --checkout")
         if args.kind != "hotel" and (args.bed or args.checkout):
             parser.error("--bed / --checkout 仅用于酒店")
+        if args.transfer_only and args.kind != "train":
+            parser.error("--transfer-only 仅用于火车")
         if args.kind not in ("flight", "train") and args.origin:
             parser.error("--origin 仅用于交通")
         if args.kind in ("flight","train") and not args.origin:
