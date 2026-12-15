@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
 import os
@@ -16,9 +16,118 @@ import validate
 
 class DomesticOTA(unittest.TestCase):
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        runtime = patch.object(ota, "RUNTIME", Path(tmp.name))
+        runtime.start()
+        self.addCleanup(runtime.stop)
         self.keys = {p: "fixture-" + p for p in ota.KEYS}
         self.hotel = dict(kind="hotel", city="郑州", name="示例酒店", date="2027-01-16",
                           checkout="2027-01-17", adults=2, rooms=1, bed="twin")
+
+    def cli(self, kind, *options):
+        args = ["ota", "search", kind, "--city", "郑州", "--date", "2027-01-16"]
+        args += ["--origin", "杭州"] if kind in ("flight", "train") else ["--name", "示例酒店"]
+        if kind == "hotel":
+            args += ["--checkout", "2027-01-17", "--adults", "2", "--rooms", "1"]
+        output = io.StringIO()
+        with patch.object(ota, "credentials", return_value=self.keys), \
+                patch.object(sys, "argv", args + list(options)), redirect_stdout(output):
+            code = ota.main()
+        return code, json.loads(output.getvalue())["results"]
+
+    def test_provider_routing_and_priority(self):
+        for kind in ("flight", "train", "ticket", "hotel"):
+            expected = {"fliggy", "ctrip", "tongcheng"}
+            if kind in ("hotel", "ticket"):
+                expected.add("meituan")
+            with self.subTest(kind=kind), patch.object(ota, "call", return_value={}) as call:
+                code, results = self.cli(kind)
+                self.assertEqual(code, 1)
+                self.assertEqual({r["provider"] for r in results}, expected)
+                self.assertEqual({c.args[0] for c in call.call_args_list}, expected)
+                if kind == "hotel":
+                    self.assertEqual(call.call_args_list[0].args[0], "tongcheng")
+                    self.assertEqual(results[0]["provider"], "tongcheng")
+
+    def test_only_requested_supported_providers(self):
+        with patch.object(ota, "call", return_value={}) as call:
+            _, rows = self.cli("hotel", "--providers", "ctrip", "fliggy", "fliggy")
+            self.assertEqual([r["provider"] for r in rows], ["ctrip", "fliggy"])
+            _, rows = self.cli("train", "--providers", "meituan", "tongcheng")
+            self.assertEqual([r["provider"] for r in rows], ["tongcheng"])
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.cli("flight", "--providers", "meituan")
+            self.assertEqual(call.call_count, 3)
+
+    def test_daily_limit_continues_current_and_later_searches(self):
+        calls = []
+        def respond(p, key, q):
+            calls.append(p)
+            if p == "ctrip":
+                return {"result": {"content": '{"error":"Per-token daily limit exceeded (50)."}'}}
+            if p == "tongcheng":
+                return {"data": {"hotelDataList": [{"hotelList": [{"name":"示例酒店","price":"199"}]}]}}
+            if p == "fliggy":
+                return {"data": {"itemList": [{"name":"示例酒店","price":"188"}]}}
+            return {"data":"房型待核"}
+        with patch.object(ota, "call", side_effect=respond):
+            code, rows = self.cli("hotel")
+            self.assertEqual(code, 0)
+            self.assertEqual([r["status"] for r in rows], ["ok","ok","response","quota"])
+            self.assertEqual(rows[0]["rows"][0]["display_price"], "199")
+            self.assertEqual(rows[-1]["quota_period"], "day")
+            self.assertTrue(rows[-1]["pause_recorded"])
+            self.assertNotIn(self.keys["ctrip"], (ota.RUNTIME/"ctrip-daily-limit").read_text())
+            calls.clear()
+            code, rows = self.cli("flight")
+            self.assertEqual(code, 0)
+            self.assertEqual(set(calls), {"fliggy", "tongcheng"})
+            self.assertTrue(rows[-1]["skipped"])
+            self.assertFalse(ota.ctrip_daily_limit("new-key", ota.dt.datetime.now(ota.CHINA).date()))
+            tomorrow = ota.dt.datetime.now(ota.CHINA).date() + ota.dt.timedelta(days=1)
+            self.assertFalse(ota.ctrip_daily_limit(self.keys["ctrip"], tomorrow))
+
+    def test_rate_limit_is_not_a_quote_or_day_long_pause(self):
+        for raw in ({"result":'{"error":"Per-token minute limit exceeded (5)."}'},
+                    {"error":"Per-token minute limit exceeded (5)."},
+                    {"result":{"error":"Per-token minute limit exceeded (5)."}}):
+            with patch.object(ota, "call", return_value=raw):
+                code, rows = self.cli("hotel", "--providers", "ctrip")
+            self.assertEqual((code,rows[0]["status"],rows[0]["quota_period"]), (1,"quota","minute"))
+            self.assertFalse(rows[0].get("skipped"))
+        with patch.object(ota, "call", side_effect=HTTPError("https://example.org",429,"",{},io.BytesIO())):
+            result = ota.lookup("ctrip", self.keys, self.hotel)
+            self.assertEqual(result["status"], "quota")
+            self.assertNotIn("quota_period", result)
+        self.assertFalse((ota.RUNTIME/"ctrip-daily-limit").exists())
+
+    def test_daily_http_429_and_unwritable_marker_do_not_block_other_sources(self):
+        body = io.BytesIO("当日查询额度已用完".encode())
+        def respond(p, key, q):
+            if p == "ctrip":
+                raise HTTPError("https://example.org", 429, "", {}, body)
+            return {"data":"门票候选"}
+        with patch.object(ota, "atomic", side_effect=PermissionError), \
+                patch.object(ota, "call", side_effect=respond):
+            code, rows = self.cli("ticket", "--providers", "ctrip", "meituan")
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[0]["quota_period"], "day")
+        self.assertFalse(rows[0]["pause_recorded"])
+        self.assertEqual(rows[1]["status"], "response")
+
+    def test_partial_configuration_and_failed_hotel_first_source(self):
+        self.keys = {p: "" for p in self.keys}
+        self.keys["meituan"] = "fixture-meituan"
+        with patch.object(ota, "credentials", return_value=self.keys), patch.object(sys, "argv", ["ota","status"]), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(ota.main(), 0)
+        with patch.object(ota, "call", return_value={"data":"双床房"}) as call:
+            code, rows = self.cli("hotel")
+            self.assertEqual(code, 0)
+            self.assertEqual(rows[0]["status"], "missing")
+            self.assertEqual(call.call_count, 1)
+            self.assertEqual(call.call_args.args[0], "meituan")
 
     def test_config_permissions_and_precedence(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):

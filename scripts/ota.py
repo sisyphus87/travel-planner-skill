@@ -37,6 +37,18 @@ LINKS = dict(amap="https://console.amap.com/dev/key/app",
              meituan="https://developer.meituan.com/zh/v2/dev/token",
              tongcheng="https://skillhub.cn/skills/org-wg0g2001/chengxin-tc")
 KINDS = dict(hotel="酒店", flight="航班", train="火车", ticket="景点门票")
+TRANSPORT = ("fliggy", "tongcheng", "ctrip")
+PROVIDERS = {
+    "flight": TRANSPORT, "train": TRANSPORT,
+    "hotel": ("tongcheng", "fliggy", "meituan", "ctrip"),
+    "ticket": (*TRANSPORT, "meituan"),
+}
+CHINA = dt.timezone(dt.timedelta(hours=8))
+DAILY_LIMIT = re.compile(
+    r"\bdaily (?:request )?(?:limit|quota) (?:exceeded|exhausted|reached)\b|"
+    r"(?:当日|今日|每日|单日|每天|日调用).{0,12}(?:额度|次数|配额|限额|上限).{0,8}(?:耗尽|用尽|已满|用完|不足|已达|超限|已超)|"
+    r"(?:达到|已达|超过).{0,8}(?:当日|今日|每日|单日|日调用).{0,12}(?:额度|次数|配额|限额|上限)", re.I)
+MINUTE_LIMIT = re.compile(r"\bminute limit exceeded\b|每分钟.{0,10}(?:超限|已达上限)", re.I)
 
 
 def credentials():
@@ -219,14 +231,22 @@ def make_row(kind, raw):
     return row
 
 
-def error_status(message):
+def error_result(message):
+    if DAILY_LIMIT.search(message):
+        return {"status": "quota", "quota_period": "day"}
+    if MINUTE_LIMIT.search(message):
+        return {"status": "quota", "quota_period": "minute"}
     if re.search(r"额度|频率|限流|quota|too many requests|rate.limit|次数已", message, re.I):
-        return "quota"
+        return {"status": "quota"}
     if re.search(r"过期|失效|鉴权失败|未授权|授权失败|需要登录|未登录|unauthori[sz]ed|invalid (?:api.?key|token)|expired|(?:密钥|授权码|token|api.?key).{0,12}(?:无效|错误|不正确)", message, re.I):
-        return "reauthorize"
+        return {"status": "reauthorize"}
     if re.search(r"下游服务调用失败|暂不可用|服务异常|系统繁忙", message):
-        return "upstream_error"
+        return {"status": "upstream_error"}
     return None
+
+
+def error_status(message):
+    return (error_result(message) or {}).get("status")
 
 
 def parse(p, q, raw):
@@ -242,9 +262,9 @@ def parse(p, q, raw):
     if p == "tongcheng" and str(raw.get("code")) == "0" and isinstance(raw.get("data"), dict):
         raw = raw["data"]
     msg = " ".join(str(raw.get(k) or "") for k in ("error", "message", "msg", "systemMessage"))
-    reason = error_status(msg)
-    if reason:
-        return {"status":reason}
+    error = error_result(msg)
+    if error:
+        return error
     code = str(raw.get("code", raw.get("status", "0")))
     if code not in ("0", "200", "success", "SUCCESS"):
         return {"status":{"401":"reauthorize","403":"access_denied","429":"quota"}.get(
@@ -252,12 +272,15 @@ def parse(p, q, raw):
     if p in ("meituan", "ctrip"):
         content = raw.get("result" if p == "ctrip" else "data")
         if isinstance(content, dict):
+            error = error_result(str(content.get("error") or content.get("message") or ""))
+            if error:
+                return error
             content = content.get("content")
         if not isinstance(content, str) or not content.strip():
             return {"status":"api_error" if raw.get("error") else "empty"}
-        reason = error_status(content[:160])
-        if reason:
-            return {"status":reason}
+        error = error_result(content[:160])
+        if error:
+            return error
         if re.search(r"未找到符合|没有查到符合|暂无符合|未查询到符合", content[:80]):
             return {"status":"empty"}
         # Provider prose can contain links, approximations, or conflicting claims.
@@ -300,11 +323,28 @@ def parse(p, q, raw):
     return result
 
 
+def ctrip_daily_limit(key, day, *, record=False):
+    # One private marker shared by CLI invocations. Rotate with the day or credential.
+    marker = RUNTIME / "ctrip-daily-limit"
+    fingerprint = hashlib.sha256(f"{day}:{key}".encode()).hexdigest()
+    try:
+        if record:
+            RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+            atomic(marker, fingerprint.encode())
+            return True
+        return marker.is_file() and not marker.is_symlink() and marker.read_bytes() == fingerprint.encode()
+    except OSError:
+        return False
+
+
 def lookup(p, keys, q):
+    now = dt.datetime.now(CHINA)
     meta = {"provider":p, "source":("amap-rest-api" if p=="amap" else p+"-api"),
-            "checked_at":dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")}
+            "checked_at":now.isoformat(timespec="seconds")}
     if not keys[p]:
         return {**meta, "status":"missing", "action":LINKS[p]}
+    if p == "ctrip" and ctrip_daily_limit(keys[p], now.date()):
+        return {**meta, "status":"quota", "quota_period":"day", "skipped":True}
     try:
         result = parse(p, q, call(p, keys[p], q))
         if p=="tongcheng" and q["kind"]=="ticket" and result["status"] in ("empty","upstream_error"):
@@ -319,6 +359,13 @@ def lookup(p, keys, q):
     except urllib.error.HTTPError as exc:
         result = {"status":{401:"reauthorize",403:"access_denied",429:"quota"}.get(exc.code,"http_error"),
                   "http_status":exc.code}
+        if p == "ctrip" and exc.code == 429:
+            try:
+                error = error_result(exc.read(2048).decode("utf-8", errors="replace"))
+                if error and error.get("quota_period"):
+                    result.update(error)
+            except (OSError, http.client.HTTPException):
+                pass
     except (TimeoutError, subprocess.TimeoutExpired):
         result = {"status":"timeout"}
     except FileNotFoundError:
@@ -329,7 +376,21 @@ def lookup(p, keys, q):
         result = {"status":"format_error"}
     if result["status"] in ("reauthorize","trial"):
         result["action"] = LINKS[p]
+    if p == "ctrip" and result.get("quota_period") == "day":
+        result["pause_recorded"] = ctrip_daily_limit(keys[p], now.date(), record=True)
     return {**meta, **result}
+
+
+def search(providers, keys, q):
+    pending = list(providers)
+    results = []
+    if q["kind"] == "hotel" and "tongcheng" in pending:
+        pending.remove("tongcheng")
+        results.append(lookup("tongcheng", keys, q))
+    if pending:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(pending)) as pool:
+            results.extend(pool.map(lambda p: lookup(p, keys, q), pending))
+    return results
 
 
 def comparisons(results, q):
@@ -348,7 +409,7 @@ def comparisons(results, q):
                 key = name
             elif q["kind"] in ("flight","train"):
                 seg = row["segments"]
-                if not all(s["number"] and s["dep_time"] and s["arr_time"] for s in seg):
+                if not seg or not all(s["number"] and s["dep_time"] and s["arr_time"] for s in seg):
                     continue
                 if seg[0]["dep_time"][:10] != q["date"]:
                     continue
@@ -383,7 +444,8 @@ def main():
     sub.add_argument("--bed", choices=("king","twin","multi"))
     sub.add_argument("--rooms", type=int)
     sub.add_argument("--adults", type=int)
-    sub.add_argument("--providers", nargs="+", choices=OTA, default=OTA)
+    sub.add_argument("--providers", nargs="+", choices=OTA,
+                     help="限定查询渠道。酒店优先同程，美团仅适用于酒店和景点门票")
     args = parser.parse_args()
     keys = credentials()
     if args.cmd == "install-flyai":
@@ -395,15 +457,20 @@ def main():
         return 0
     if args.cmd == "status":
         report = {p:("configured" if v else {"status":"missing", "action":LINKS[p]}) for p,v in keys.items()}
-        report["flyai_runtime"] = "ready" if fly_ready() else "检查 Node.js 18+ 并运行 install-flyai"
+        ready = fly_ready()
+        report["flyai_runtime"] = "ready" if ready else "检查 Node.js 18+ 并运行 install-flyai"
         print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0 if all(keys.values()) and fly_ready() else 1
+        return 0 if any(keys[p] and (p != "fliggy" or ready) for p in OTA) else 1
     q = vars(args).copy()
-    providers = ["amap"] if args.cmd == "poi" else list(dict.fromkeys(q.pop("providers")))
     q.pop("cmd")
     if args.cmd == "poi":
+        providers = ["amap"]
         q["kind"] = "poi"
     else:
+        requested = q.pop("providers") or PROVIDERS[args.kind]
+        providers = [p for p in dict.fromkeys(requested) if p in PROVIDERS[args.kind]]
+        if not providers:
+            parser.error("所选渠道不适用于此品类，请选 " + " / ".join(PROVIDERS[args.kind]))
         try:
             day = dt.date.fromisoformat(args.date)
             if args.kind == "hotel" and dt.date.fromisoformat(args.checkout) <= day:
@@ -424,8 +491,7 @@ def main():
             parser.error("人数和房间数应为正数")
     if any(v and v in json.dumps(q,ensure_ascii=False) for v in keys.values()):
         parser.error("查询参数不可包含凭据")
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda p: lookup(p, keys, q), providers))
+    results = search(providers, keys, q)
     report = {"request":q,"reference_matches":comparisons(results,q),"results":results}
     output = json.dumps(report, ensure_ascii=False, indent=2)
     for value in keys.values():
