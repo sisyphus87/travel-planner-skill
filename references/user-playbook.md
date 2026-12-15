@@ -2,7 +2,7 @@
 
 ## 一、交付前的来源核对
 
-- 按[来源规范](data-sources.md#降级规则)处理缺项。高德和小红书不可降级，暂停依赖缺失来源的产出。只给旧 HTML 换肤时直接看下方[本次资料](#本次资料)。
+- 确认已做[能力预检](preflight.md)，按[来源规范](data-sources.md#降级规则)处理新增缺项。只给旧 HTML 换肤时直接看下方[本次资料](#本次资料)。
 - [高德实查](amap-mcp-usage.md)核坐标、评分、人均、营业时间和实际路段。新地点用 `maps_text_search`、`maps_search_detail`，跨段用 `maps_direction_*` 或相应高德官方接口。时效性规则回官方确认。
 - 按[交通分工](xhs-research.md#交通分工)核实接驳。点点初筛不能代替[独立实访和评论](xhs-research.md#原帖和评论核验)。按[选餐规则](meal-recommendations.md)排除营销内容，核对具体分店和反复出现的负面反馈，证据不足不落店。
 

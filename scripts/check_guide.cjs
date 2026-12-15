@@ -170,12 +170,17 @@ function inspectFood({trip, staticPage, retired}) {
 }
 
 async function run() {
+  const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  const executablePath = process.env.CHROME_PATH || (existsSync(mac) ? mac : undefined)
+  if (tripPath === '--probe') {
+    const browser = await chromium.launch({executablePath,headless:true})
+    await browser.close()
+    return
+  }
   if (!interactive) throw Error('用法 node scripts/check_guide.cjs trip.json trip.html [offline_flat.html]')
   const trip = JSON.parse(readFileSync(tripPath,'utf8'))
   const plan = tripPath.replace(/\.json$/,'.plan.json')
   const retired = existsSync(plan) ? JSON.parse(readFileSync(plan,'utf8')).retired_names || [] : []
-  const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  const executablePath = process.env.CHROME_PATH || (existsSync(mac) ? mac : undefined)
   const browser = await chromium.launch({executablePath,headless:true})
   let lowest = Infinity
   const errors = new Set()

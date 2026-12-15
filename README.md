@@ -163,7 +163,17 @@ python3 scripts/xhs.py preflight
 
 预检列出 `ask_diandian` 时可直接调用点点。提问可能留在小红书对话历史里，只发送公开的旅行需求。
 
-> **实查要求**　讨论路线偏好可以先开始。完整攻略需要高德与小红书都能正常查询。任一不可用时，Agent 会暂停并说明缺项。单个旅行平台缺少授权时，其他可用渠道仍可继续查询。
+### 4. 开跑前检查
+
+每次规划完整攻略，Agent 会先运行 [能力预检](references/preflight.md)，并核对宿主能否打开官方页面、酒店点评和美团餐饮。发现问题会先集中说明缺什么、影响哪些安排、如何补齐。高德定位与路线或小红书登录与原帖查询不可用时暂停完整规划。单家 OTA 限额时提示后继续查其余渠道。补齐后只复检相关项。
+
+```bash
+python3 scripts/preflight.py                  # 本机自检
+python3 scripts/preflight.py --live           # 正式规划前，含高德、小红书登录、已启用的 Pages 权限
+python3 scripts/preflight.py --only ota --kinds train
+```
+
+在线预检用公开地标测一次高德定位和一次步行路线，不批量试价、不向点点提问、不发布网页。OTA 授权、天气产品权限和网页正文在首次实际使用时确认，遇授权失效会及时提示。只讨论需求、离线整理和换肤不会因此要求登录。
 
 ## 模块与提示词维护
 
@@ -172,6 +182,7 @@ python3 scripts/xhs.py preflight
 | 要调什么 | 主要修改位置 | 怎么验证 |
 | --- | --- | --- |
 | 触发范围、单项任务和停止条件 | [Skill 入口](SKILL.md) 决定任务分流。[启动文案](agents/openai.yaml)只供客户端展示和发起会话 | 试问“只查票价”和“住宿再便宜点”，两者都不应直接定稿 |
+| 开始前发现缺项、提示补齐 | [预检清单](references/preflight.md)与[检查脚本](scripts/preflight.py) | [预检测试](tests/test_preflight.py) |
 | 选路线、排日程、等用户确认 | [规划顺序](planning-guide.md)负责阶段衔接。[分日编排](references/planning.md)、[酒店](references/hotel-planning.md)、[选餐](references/meal-recommendations.md)各管具体取舍 | [选择和复核测试](tests/test_plan.py) · [跨城行程测试](tests/test_journeys.py) |
 | 查价时问什么、哪些平台参与 | [OTA 查询话术](scripts/ota_prompts.py)只拼公开问题。[查询规则](references/domestic-ota.md)解释适用渠道和返回值，[接口实现](scripts/ota.py)负责请求和解析 | [话术测试](tests/test_query_prompts.py) · [平台测试](tests/test_ota.py) |
 | 点点初筛和实访核查 | [点点模板](scripts/xhs_prompts.py)按当前旅行决定组织问题，Agent 可带着疑点追问或直接查原帖和评论。[原帖核验](references/xhs-research.md)决定哪些证据可用 | [共享服务与提问测试](tests/test_xhs_shared.py) |

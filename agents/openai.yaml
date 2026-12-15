@@ -1,7 +1,7 @@
 interface:
   display_name: "Travel Planner"
   short_description: "分轮选路线、比较住区与酒店，确认后复核并生成旅行攻略"
-  default_prompt: "请用 $travel-planner 处理本轮旅行需求。单项直接回答，路线或酒店待选时先比较，选定后再校验并交付完整攻略。"
+  default_prompt: "请用 $travel-planner 处理本轮旅行需求，规划前先检查所需能力并集中提示缺项，路线或酒店待选时先比较，选定后再复核交付。"
 
 policy:
   allow_implicit_invocation: true

@@ -272,6 +272,10 @@ function server(data,origin,query=client()) {
   })
 }
 async function main([cmd,file,arg]) {
+  if (cmd==='status') {
+    try { qauth() } catch { throw Error('和风本机配置或签名校验失败') }
+    return console.log('和风本机验签通过，未联网')
+  }
   if (!file || !['query','manifest','serve'].includes(cmd)) throw Error('用法：node scripts/weather.cjs query 行程.json [日序] | manifest 行程.json | serve 天气清单.json https://用户.github.io')
   const data=manifest(json(file))
   if (cmd==='manifest') return console.log(JSON.stringify(data,null,2))
