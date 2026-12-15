@@ -79,7 +79,7 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 
 再用高德核对具体分店、评分、人均、营业时间和绕路成本。每餐通常留一家主推、至多一家备选。早餐只推荐够近且赶得上的店，景区内可以自理。
 
-[点点查询示例](references/xhs-research.md) · [美食、接驳和片区三套提示词](scripts/xhs_prompts.py) · [餐厅筛选规则](references/meal-recommendations.md)
+[点点查询示例](references/xhs-research.md) · [旅行场景与追问提示词](scripts/xhs_prompts.py) · [餐厅筛选规则](references/meal-recommendations.md)
 
 ## 定稿与改行程
 
@@ -168,7 +168,7 @@ python3 scripts/xhs.py preflight
 | 触发范围、单项任务和停止条件 | [Skill 入口](SKILL.md) 决定任务分流。[启动文案](agents/openai.yaml)只供客户端展示和发起会话 | 试问“只查票价”和“住宿再便宜点”，两者都不应直接定稿 |
 | 选路线、排日程、等用户确认 | [规划顺序](planning-guide.md)负责阶段衔接。[分日编排](references/planning.md)、[酒店](references/hotel-planning.md)、[选餐](references/meal-recommendations.md)各管具体取舍 | [选择和复核测试](tests/test_plan.py) · [跨城行程测试](tests/test_journeys.py) |
 | 查价时问什么、哪些平台参与 | [OTA 查询话术](scripts/ota_prompts.py)只拼公开问题。[查询规则](references/domestic-ota.md)解释适用渠道和返回值，[接口实现](scripts/ota.py)负责请求和解析 | [话术测试](tests/test_query_prompts.py) · [平台测试](tests/test_ota.py) |
-| 点点初筛和实访核查 | [点点模板](scripts/xhs_prompts.py)按餐饮、接驳、区域组织问题。[原帖核验](references/xhs-research.md)决定哪些证据可用 | [共享服务与提问测试](tests/test_xhs_shared.py) |
+| 点点初筛和实访核查 | [点点模板](scripts/xhs_prompts.py)按当前旅行决定组织问题，Agent 可带着疑点追问或直接查原帖和评论。[原帖核验](references/xhs-research.md)决定哪些证据可用 | [共享服务与提问测试](tests/test_xhs_shared.py) |
 | 信息可靠性与天气 | [来源规范](references/data-sources.md)处理证据冲突。[天气规则](references/weather.md)与[查询脚本](scripts/weather.cjs)处理预报期和预警 | [天气测试](tests/weather.test.cjs) · [时效校验](tests/test_weather.py) |
 | 定稿数据、版式与发布 | [字段](references/trip-schema.json) · [私有选择](references/plan-checks.md) · [构建](scripts/build_guide.py) · [浏览器验收](scripts/check_guide.cjs) · [授权分享](references/deployment.md) | [内置样例](examples/README.md)生成三份成品，逐日核对并目检 |
 

@@ -34,7 +34,7 @@
 
 ## 点点与原帖查询
 
-先用下方命令核实登录，再按[小红书研究](xhs-research.md)执行 `research food|transit|area`。该命令用[三个场景模板](../scripts/xhs_prompts.py)生成一次 `ask_diandian` 调用。也可以把仅包含 `question` 的 JSON 传给 `call ask_diandian`。仅提交公开问题，会在小红书账号中产生对话。点点返回的 `answer` 是摘要，`sources` 仅含页面可读取的引用标题或链接，可能为空，必须另查原帖及评论。
+先用下方命令核实登录，再按[小红书研究](xhs-research.md)选择 `research <场景>` 或 `research followup`。脚本用[提示词](../scripts/xhs_prompts.py)生成一次 `ask_diandian` 调用。每次均为新对话，追问由 Agent 重新提供必要的公开线索，服务不会自动续聊。也可以把仅包含 `question` 的 JSON 传给 `call ask_diandian`。仅提交公开问题，会在小红书账号中产生对话。返回的 `answer` 是摘要，`sources` 仅含页面可读取的引用标题或链接，可能为空，关键体验必须另查原帖及评论。
 
 以预检实际列出的工具为准。旧版或上游官方包可能没有点点，此时使用同一服务的原帖搜索和详情查询，说明未使用点点。页面要求重新登录或安全验证时立即暂停；超时、发送状态不明时不自动重发。不要启动另一套浏览器工具。
 

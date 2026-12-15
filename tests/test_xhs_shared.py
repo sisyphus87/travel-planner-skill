@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import xhs
-from xhs_prompts import make_question
+from xhs_prompts import TEMPLATES, make_question
 import xhs_build as b
 
 
@@ -80,7 +80,10 @@ class SharedMacTests(unittest.TestCase):
         self.assertEqual(b.plan(release(b.BASE), "amd64", dict(old, version=b.INTEL))["action"], "none")
 
     def test_prompts_and_non_travel_fields(self):
-        for scene in ("food", "transit", "area"):
+        self.assertTrue({"food", "transit", "area", "route", "sight", "stay", "season",
+                         "drive", "access", "backup"}.issubset(TEMPLATES))
+        for scene in TEMPLATES:
+            self.assertLessEqual(len(make_question(scene, {"topic": "山" * 240})), 1000)
             question = make_question(scene, {"topic": "昆明"})
             self.assertIn("昆明", question)
             self.assertIn("评论", question)
@@ -88,6 +91,39 @@ class SharedMacTests(unittest.TestCase):
         for fields in ({"topic": ""}, {"topic": "a", "secret": "b"}, {"topic": 2}):
             with self.assertRaises(ValueError):
                 make_question("food", fields)
+
+    def test_followup_is_self_contained_and_isolated(self):
+        first = dict(topic="古城外的接驳", clue="车站有两个名字", gap="同一地点还是迁站？")
+        second = dict(topic="步行街", clue="东门有台阶", gap="西门能推车吗？")
+        question = make_question("followup", first)
+        for value in first.values():
+            self.assertIn(value, question)
+        self.assertNotIn(first["clue"], make_question("followup", second))
+        self.assertNotIn(first["gap"], make_question("area", {"topic": first["topic"]}))
+        maximum = dict(topic="甲"*240, clue="乙"*160, gap="丙"*160)
+        self.assertLessEqual(len(make_question("followup", maximum)), 1000)
+        for fields in ({"topic":"景区"}, dict(first, gap=" "), dict(first, clue=42),
+                       dict(first, clue="山"*161), dict(first, gap="路"*161),
+                       dict(first, history=["private"]), dict(first, xsec_token="private")):
+            with self.assertRaises(ValueError):
+                make_question("followup", fields)
+        with self.assertRaises(ValueError):
+            make_question("area", first)
+
+    def test_followup_timeout_does_not_resubmit(self):
+        import io
+        fields = dict(topic="古城接驳", clue="东门西门都有候车记录", gap="差异与方向有关吗？")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(xhs, "arch", return_value="amd64"), patch.object(xhs, "ensure", return_value=xhs.TOOLS), \
+             patch.object(sys, "argv", ["xhs.py", "research", "followup"]), patch.object(xhs.os, "umask"), \
+             patch.object(sys, "stdin", io.StringIO(json.dumps(fields))), \
+             patch.object(xhs, "rpc", side_effect=TimeoutError) as rpc:
+            xhs.write(Path(tmp)/"state.json", {"token":"test"})
+            with self.assertRaises(TimeoutError):
+                xhs.main()
+            rpc.assert_called_once()
+            self.assertEqual(rpc.call_args.args[3], {"name":"ask_diandian",
+                             "arguments":{"question":make_question("followup", fields)}})
 
     def test_research_submits_one_question(self):
         import io
