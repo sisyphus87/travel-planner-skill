@@ -1,0 +1,491 @@
+diff --git a/browser/system_chrome.go b/browser/system_chrome.go
+index 7c93e65..138ac01 100644
+--- a/browser/system_chrome.go
++++ b/browser/system_chrome.go
+@@ -8,6 +8,7 @@ import (
+ 	"path/filepath"
+ 	"runtime"
+ 	"sync"
++	"syscall"
+ 	"time"
+ 
+ 	"github.com/go-rod/rod"
+@@ -40,12 +41,30 @@ type systemChrome struct {
+ 	client   *rod.Browser
+ 	launcher *launcher.Launcher
+ 	closed   sync.Once
++	profile  string
+ }
+ 
+ func newSystemChrome(bin string, headless bool, proxy string) *systemChrome {
+-	profile, err := os.MkdirTemp("", "xhs-intel-chrome-")
+-	if err != nil {
+-		panic(fmt.Errorf("创建 Chrome 临时资料目录: %w", err))
++	profile := os.Getenv("XHS_PROFILE_DIR")
++	persistent := profile != ""
++	if persistent {
++		if !filepath.IsAbs(profile) || filepath.Base(profile) != "chrome-profile" {
++			panic("无效的专用资料目录")
++		}
++		if err := os.MkdirAll(profile, 0700); err != nil {
++			panic("专用资料目录不可用")
++		}
++		info, err := os.Lstat(profile)
++		if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
++			panic("专用资料目录权限异常")
++		}
++		headless = true
++	} else {
++		var err error
++		profile, err = os.MkdirTemp("", "xhs-intel-chrome-")
++		if err != nil {
++			panic("创建 Chrome 临时资料目录失败")
++		}
+ 	}
+ 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+ 	defer cancel()
+@@ -53,27 +72,51 @@ func newSystemChrome(bin string, headless bool, proxy string) *systemChrome {
+ 		HeadlessNew(headless).NoSandbox(false).
+ 		Delete("disable-features").Delete("disable-site-isolation-trials").
+ 		Delete("disable-client-side-phishing-detection").Delete("disable-ipc-flooding-protection")
++	if persistent {
++		// 与手动登录窗口使用相同的 macOS 钥匙串，避免两种启动方式互相读不到会话。
++		l.Delete("use-mock-keychain")
++	}
+ 	if proxy != "" {
+ 		l.Proxy(proxy)
+ 	}
+ 	url, err := l.Launch()
+ 	if err != nil {
+-		_ = os.RemoveAll(profile)
++		if !persistent {
++			_ = os.RemoveAll(profile)
++		}
+ 		panic(fmt.Errorf("启动系统 Chrome: %w", err))
+ 	}
+ 	connection, err := cdp.StartWithURL(ctx, url, nil)
+ 	if err != nil {
+ 		l.Kill()
+-		l.Cleanup()
++		if !persistent {
++			l.Cleanup()
++		}
+ 		panic(fmt.Errorf("连接系统 Chrome: %w", err))
+ 	}
+ 	client := rod.New().Client(connection)
+ 	if err := client.Connect(); err != nil {
+ 		l.Kill()
+-		l.Cleanup()
++		if !persistent {
++			l.Cleanup()
++		}
+ 		panic(fmt.Errorf("初始化 Chrome 页面事件: %w", err))
+ 	}
+ 	b := &systemChrome{client: client, launcher: l}
++	if persistent {
++		b.profile = profile
++		// 登录或迁移后由 Chrome 管理会话，绝不在重启时覆盖用户手动切换的账号。
++		marker := filepath.Join(profile, ".session-started")
++		f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
++		if os.IsExist(err) {
++			return b
++		}
++		if err != nil {
++			b.Close()
++			panic("无法记录首次迁移")
++		}
++		f.Close()
++	}
+ 	if raw, err := cookies.NewLoadCookie(cookies.GetCookiesFilePath()).LoadCookies(); err == nil {
+ 		var saved []*proto.NetworkCookie
+ 		if err := json.Unmarshal(raw, &saved); err != nil || client.Timeout(5*time.Second).SetCookies(proto.CookiesToParams(saved)) != nil {
+@@ -92,6 +135,21 @@ func (b *systemChrome) Close() {
+ 		if err := b.client.Timeout(5 * time.Second).Close(); err != nil {
+ 			b.launcher.Kill()
+ 		}
+-		b.launcher.Cleanup()
++		if b.profile == "" {
++			b.launcher.Cleanup()
++			return
++		}
++		// Rod Cleanup 会删除整个 UserDataDir，不可用于持久化资料。
++		proc, _ := os.FindProcess(b.launcher.PID())
++		if proc != nil {
++			defer proc.Release()
++		}
++		// Chrome 释放资料锁后仍可能将最后一批数据写回磁盘。
++		for i := 0; i < 160; i++ {
++			if _, err := os.Lstat(filepath.Join(b.profile, "SingletonLock")); os.IsNotExist(err) && (proc == nil || proc.Signal(syscall.Signal(0)) != nil) {
++				break
++			}
++			time.Sleep(50 * time.Millisecond)
++		}
+ 	})
+ }
+diff --git a/browser/system_chrome_integration_test.go b/browser/system_chrome_integration_test.go
+index 2ee8586..4fe2d3e 100644
+--- a/browser/system_chrome_integration_test.go
++++ b/browser/system_chrome_integration_test.go
+@@ -39,3 +39,46 @@ func TestSystemChromeLoadsLocalPageAndRemovesProfile(t *testing.T) {
+ 		t.Fatalf("temporary Chrome profile still present: %v", err)
+ 	}
+ }
++
++func TestPersistentSession(t *testing.T) {
++	bin, err := EnsureBrowser()
++	if err != nil {
++		t.Fatal(err)
++	}
++	root := t.TempDir()
++	profile := filepath.Join(root, "chrome-profile")
++	t.Setenv("XHS_PROFILE_DIR", profile)
++	t.Setenv("COOKIES_PATH", filepath.Join(root, "empty.json"))
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("<h1>session</h1>")) }))
++	defer server.Close()
++	b := newSystemChrome(bin, true, "")
++	defer b.Close()
++	if b.launcher.Has("use-mock-keychain") {
++		t.Fatal("must use the same keychain as manual login")
++	}
++	if b.launcher.Get(flags.Headless) != "new" {
++		t.Fatal("expected headless Chrome")
++	}
++	pid := b.launcher.PID()
++	page := b.NewPage()
++	page.MustNavigate(server.URL).MustWaitLoad()
++	page.MustEval(`()=>{localStorage.setItem('marker','persist');document.cookie='localTest=one; max-age=3600;path=/'}`)
++	page.MustClose()
++	again := b.NewPage()
++	again.MustNavigate(server.URL).MustWaitLoad()
++	if b.launcher.PID() != pid || again.MustEval(`()=>document.cookie`).String() != "localTest=one" {
++		t.Fatal("did not reuse Chrome")
++	}
++	again.MustClose()
++	b.Close()
++	if _, err := os.Stat(filepath.Join(profile, ".session-started")); err != nil {
++		t.Fatal(err)
++	}
++	next := newSystemChrome(bin, true, "")
++	defer next.Close()
++	fresh := next.NewPage()
++	fresh.MustNavigate(server.URL).MustWaitLoad()
++	if fresh.MustEval(`()=>localStorage.getItem('marker')`).String() != "persist" || fresh.MustEval(`()=>document.cookie`).String() != "localTest=one" {
++		t.Fatal("persistent profile lost after restart")
++	}
++}
+diff --git a/main.go b/main.go
+index 4e5b100..3e2e9b0 100644
+--- a/main.go
++++ b/main.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"flag"
+ 	"os"
++	"strings"
+ 
+ 	"github.com/sirupsen/logrus"
+ 	"github.com/xpzouying/xiaohongshu-mcp/browser"
+@@ -49,6 +50,15 @@ func main() {
+ 	}
+ 	configs.SetProxy(configs.ProxyFromEnv())
+ 
++	if strings.HasSuffix(version, "-intel.3") && !managedProfile() {
++		logrus.Fatal("需要专用资料目录")
++	}
++	if managedProfile() {
++		if !browser.UsesSystemChrome || os.Getenv("COOKIES_PATH") == "" || expectedNumber() == "" || token == "" || !headless {
++			logrus.Fatal("专用浏览器必须启用无头模式、账号校验和本地鉴权")
++		}
++		defer shared.close()
++	}
+ 	// 初始化服务
+ 	xiaohongshuService := NewXiaohongshuService()
+ 
+diff --git a/mcp_server.go b/mcp_server.go
+index 286b392..b2fc77e 100644
+--- a/mcp_server.go
++++ b/mcp_server.go
+@@ -186,6 +186,22 @@ func withPanicRecovery[T any](
+ 			}
+ 		}()
+ 
++		if managedProfile() {
++			shared.mu.Lock()
++			defer shared.mu.Unlock()
++			if ctx.Err() != nil {
++				return nil, nil, ctx.Err()
++			}
++			if toolName == "get_login_qrcode" || toolName == "delete_cookies" {
++				return accountResult("专用资料仅允许通过 xhs.py login 手动登录或切换", true), nil, nil
++			}
++			if err := shared.verify(ctx); err != nil {
++				return accountResult(err.Error(), true), nil, nil
++			}
++			if toolName == "check_login_status" {
++				return accountResult("已登录，小红书号与本机绑定一致："+shared.name, false), nil, nil
++			}
++		}
+ 		return handler(ctx, req, args)
+ 	}
+ }
+diff --git a/routes.go b/routes.go
+index 9274e31..bf8cc23 100644
+--- a/routes.go
++++ b/routes.go
+@@ -46,6 +46,9 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
+ 
+ 	// API 路由组
+ 	api := protected.Group("/api/v1")
++	if managedProfile() {
++		api.Use(guardSession)
++	}
+ 	{
+ 		api.GET("/login/status", appServer.checkLoginStatusHandler)
+ 		api.GET("/login/qrcode", appServer.getLoginQrcodeHandler)
+diff --git a/service.go b/service.go
+index 958f4f6..b1e995a 100644
+--- a/service.go
++++ b/service.go
+@@ -649,6 +649,15 @@ func (s *XiaohongshuService) ReplyNotification(ctx context.Context, commentID, c
+ }
+ 
+ func newBrowser() browser.Browser {
++	if managedProfile() {
++		if shared.client == nil {
++			panic("未完成账号校验")
++		}
++		return borrowedBrowser{shared.client}
++	}
++	return launchBrowser()
++}
++func launchBrowser() browser.Browser {
+ 	return browser.NewBrowser(configs.IsHeadless(),
+ 		browser.WithFingerprintSeed(configs.FingerprintSeed()),
+ 		browser.WithProxy(configs.Proxy()),
+diff --git a/session.go b/session.go
+new file mode 100644
+index 0000000..6eac69e
+--- /dev/null
++++ b/session.go
+@@ -0,0 +1,155 @@
++package main
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"os"
++	"regexp"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/gin-gonic/gin"
++	"github.com/go-rod/rod"
++	"github.com/go-rod/rod/lib/proto"
++	"github.com/modelcontextprotocol/go-sdk/mcp"
++	"github.com/xpzouying/xiaohongshu-mcp/browser"
++	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
++)
++
++// MCP 和 REST 共用进程内互斥锁，覆盖校验及整个工具执行期。
++type session struct {
++	mu           sync.Mutex
++	client       browser.Browser
++	userID, name string
++	blocked      error
++}
++
++var shared session
++
++type borrowedBrowser struct{ browser.Browser }
++
++func (borrowedBrowser) Close() {}
++func managedProfile() bool     { return os.Getenv("XHS_PROFILE_DIR") != "" }
++func expectedNumber() string   { return strings.TrimSpace(os.Getenv("XHS_EXPECTED_NUMBER")) }
++func accountResult(msg string, failed bool) *mcp.CallToolResult {
++	return &mcp.CallToolResult{IsError: failed, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
++}
++func (s *session) close() {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.client != nil {
++		s.client.Close()
++		s.client = nil
++	}
++	s.userID, s.name = "", ""
++}
++
++var (
++	unknown       = errors.New("无法确认小红书身份或页面需要验证，已停止。请用 python3 scripts/xhs.py login 核对专用窗口")
++	mismatch      = errors.New("当前小红书号与绑定不符，已阻止查询。请用 python3 scripts/xhs.py login 切换到指定账号")
++	numberPattern = regexp.MustCompile(`^小红书号\s*[:：]\s*([0-9a-zA-Z_-]+)$`)
++)
++
++func matchNumber(label, expected string) error {
++	m := numberPattern.FindStringSubmatch(strings.TrimSpace(label))
++	if len(m) != 2 || expected == "" {
++		return unknown
++	}
++	if m[1] != expected {
++		return mismatch
++	}
++	return nil
++}
++func (s *session) verify(ctx context.Context) (err error) {
++	if s.blocked != nil {
++		return s.blocked
++	}
++	defer func() {
++		if recover() != nil {
++			err = unknown
++		}
++		if err != nil {
++			s.blocked = err
++		}
++	}()
++	if expectedNumber() == "" {
++		return unknown
++	}
++	if s.client == nil {
++		s.client = launchBrowser()
++	}
++	p := s.client.NewPage()
++	defer p.Close()
++	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
++	defer cancel()
++	return s.identify(ctx, p)
++}
++func (s *session) identify(ctx context.Context, page *rod.Page) error {
++	a := xiaohongshu.NewLogin(page)
++	ok, err := a.CheckLoginStatus(ctx)
++	if err != nil || !ok {
++		return fmt.Errorf("登录状态未通过：%w", unknown)
++	}
++	u, err := a.CurrentUser(ctx)
++	if err != nil || u.UserID == "" {
++		return fmt.Errorf("未读取到登录用户标识：%w", unknown)
++	}
++	// 首次从“我”的主页核对公开小红书号。后续每次重读登录身份，不依赖昵称。
++	if u.RedID != "" && u.RedID != expectedNumber() {
++		return mismatch
++	}
++	if s.userID != "" {
++		if s.userID != u.UserID {
++			return mismatch
++		}
++		return nil
++	}
++	if u.RedID == expectedNumber() {
++		s.userID, s.name = u.UserID, u.Nickname
++		return nil
++	}
++	p := page.Context(ctx)
++	me, err := p.Timeout(5 * time.Second).Element(".main-container .user .link-wrapper .channel")
++	if err != nil {
++		return unknown
++	}
++	if err = me.Click(proto.InputMouseButtonLeft, 1); err != nil {
++		return unknown
++	}
++	label, err := p.Timeout(10 * time.Second).Element(".user-redId, .user-red-id")
++	if err != nil {
++		return fmt.Errorf("未读取到本人的小红书号：%w", unknown)
++	}
++	visible, err := label.Visible()
++	if err != nil || !visible {
++		return unknown
++	}
++	text, err := label.Text()
++	if err != nil {
++		return unknown
++	}
++	if err := matchNumber(text, expectedNumber()); err != nil {
++		return err
++	}
++	info, err := p.Info()
++	if err != nil || strings.Split(strings.Split(info.URL, "?")[0], "#")[0] != "https://www.xiaohongshu.com/user/profile/"+u.UserID {
++		return fmt.Errorf("本人主页地址未通过核对：%w", unknown)
++	}
++	s.userID, s.name = u.UserID, u.Nickname
++	return nil
++}
++func guardSession(c *gin.Context) {
++	shared.mu.Lock()
++	defer shared.mu.Unlock()
++	if strings.HasSuffix(c.Request.URL.Path, "/login/qrcode") || strings.HasSuffix(c.Request.URL.Path, "/login/cookies") {
++		c.AbortWithStatus(403)
++		return
++	}
++	if err := shared.verify(c.Request.Context()); err != nil {
++		c.AbortWithStatusJSON(403, gin.H{"error": err.Error()})
++		return
++	}
++	c.Next()
++}
+diff --git a/session_test.go b/session_test.go
+new file mode 100644
+index 0000000..1bb98cd
+--- /dev/null
++++ b/session_test.go
+@@ -0,0 +1,39 @@
++package main
++
++import (
++	"context"
++	"github.com/modelcontextprotocol/go-sdk/mcp"
++	"testing"
++)
++
++func TestAccountNumber(t *testing.T) {
++	for _, tc := range []struct {
++		label string
++		want  error
++	}{
++		{" 小红书号：007123 ", nil}, {"小红书号: 007123", nil},
++		{"小红书号：0071234", mismatch}, {"小红书号：7123", mismatch},
++		{"昵称007123", unknown}, {"", unknown}, {"小红书号：007123 其它账号", unknown},
++	} {
++		if got := matchNumber(tc.label, "007123"); got != tc.want {
++			t.Fatalf("%q: %v", tc.label, got)
++		}
++	}
++}
++func TestBlockedAccountNeverQueries(t *testing.T) {
++	t.Setenv("XHS_PROFILE_DIR", t.TempDir())
++	defer func() { shared.blocked = nil }()
++	for _, reason := range []error{unknown, mismatch} {
++		shared.blocked = reason
++		for _, name := range []string{"search_feeds", "get_feed_detail", "ask_diandian", "check_login_status"} {
++			run := withPanicRecovery(name, func(context.Context, *mcp.CallToolRequest, any) (*mcp.CallToolResult, any, error) {
++				t.Fatal("不应进入业务处理器")
++				return nil, nil, nil
++			})
++			result, _, err := run(context.Background(), nil, nil)
++			if err != nil || !result.IsError || result.Content[0].(*mcp.TextContent).Text != reason.Error() {
++				t.Fatal("缺少明确的账号阻断结果")
++			}
++		}
++	}
++}
+diff --git a/xiaohongshu/login.go b/xiaohongshu/login.go
+index 67e002d..9e0515e 100644
+--- a/xiaohongshu/login.go
++++ b/xiaohongshu/login.go
+@@ -38,6 +38,7 @@ func (a *LoginAction) CheckLoginStatus(ctx context.Context) (bool, error) {
+ 
+ // CurrentUser 当前登录用户的基础信息。
+ type CurrentUser struct {
++	RedID    string `json:"redId,omitempty"`
+ 	Nickname string `json:"nickname"`
+ 	UserID   string `json:"userId"`
+ }
+@@ -51,7 +52,7 @@ func (a *LoginAction) CurrentUser(ctx context.Context) (*CurrentUser, error) {
+ 		const u = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.user;
+ 		const info = u && u.userInfo && u.userInfo.value !== undefined ? u.userInfo.value : (u && u.userInfo);
+ 		if (!info || info.guest) return "";
+-		return JSON.stringify({nickname: info.nickname, userId: info.userId || info.user_id});
++		return JSON.stringify({redId: String(info.redId || info.red_id || ""), nickname: info.nickname, userId: info.userId || info.user_id});
+ 	}`)
+ 	if err != nil {
+ 		return nil, errors.Wrap(err, "read current user state failed")

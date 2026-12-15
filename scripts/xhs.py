@@ -1,11 +1,13 @@
 """One private travel research client for all local agents on macOS."""
 import argparse
 import fcntl
+import getpass
 import http.client
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import shutil
 import signal
@@ -14,6 +16,7 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+import warnings
 
 import xhs_build as builds
 from xhs_prompts import make_question
@@ -80,10 +83,71 @@ def free(port):
         return s.getsockname()[1]
 
 
+def protected(ver):
+    return ver.endswith("-intel.3")
+
+
+def binding(ver):
+    path = HOME / "bound-account"
+    if not protected(ver):
+        if path.exists() or path.is_symlink() or (HOME / "chrome-profile").exists():
+            raise RuntimeError("已绑定账号，禁止切换到缺少身份保护的版本")
+        return None
+    if (path.is_symlink() or not path.is_file() or path.stat().st_uid != os.getuid()
+            or path.stat().st_mode & 0o077):
+        raise RuntimeError("需要本机私有 bound-account 文件（权限 600）")
+    number = path.read_text().strip()
+    if not re.fullmatch(r"[0-9A-Za-z_-]+", number):
+        raise RuntimeError("小红书号无效，已停止")
+    return number
+
+
+def wait_profile():
+    for _ in range(120):
+        if not os.path.lexists(HOME / "chrome-profile" / "SingletonLock"):
+            return
+        time.sleep(.1)
+    raise RuntimeError("专用 Chrome 仍在运行，请仅退出小红书专用实例，不要删除锁")
+
+
+def login(state):
+    active = state["active"]
+    if not binding(active["version"]):
+        raise RuntimeError("此版本不支持专用登录")
+    chrome = Path(os.environ.get("XHS_SYSTEM_CHROME") or
+                  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    if not chrome.is_absolute() or not chrome.is_file() or not os.access(chrome, os.X_OK):
+        raise RuntimeError("未找到系统 Google Chrome")
+    profile = HOME / "chrome-profile"
+    profile.mkdir(mode=0o700, exist_ok=True)
+    if profile.is_symlink() or profile.stat().st_mode & 0o077:
+        raise RuntimeError("专用 Chrome 资料目录权限异常")
+    stop(active)
+    free(PORT)
+    wait_profile()
+    # 用户手动登录优先，之后启动无头服务时不再导入旧 Cookie。
+    (profile / ".session-started").touch(mode=0o600)
+    print("请在专用窗口核对小红书号，完成后仅在该实例按 ⌘Q 退出。", file=sys.stderr)
+    sp.run([str(chrome), "--user-data-dir=" + str(profile), "--no-first-run",
+            "--no-default-browser-check", "https://www.xiaohongshu.com/explore"],
+           stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, check=True)
+    wait_profile()
+    ensure(state)
+    return rpc(PORT, state["token"], "tools/call",
+               {"name": "check_login_status", "arguments": {}}, timeout=90)
+
+
 def start(binary, ver, port, key, cwd):
     free(port)
     env = dict(os.environ, AUTH_TOKEN=key, COOKIES_PATH=str(cwd / "cookies.json"))
-    proc = sp.Popen([str(binary), "-port", f"{HOST}:{port}", "-headless=false"],
+    env.pop("XHS_EXPECTED_NUMBER", None)
+    env.pop("XHS_PROFILE_DIR", None)
+    number = binding(ver) if cwd == HOME else ("smoke-test" if protected(ver) else None)
+    if number:
+        if cwd == HOME:
+            wait_profile()
+        env.update(XHS_PROFILE_DIR=str(cwd / "chrome-profile"), XHS_EXPECTED_NUMBER=number)
+    proc = sp.Popen([str(binary), "-port", f"{HOST}:{port}", "-headless=true"],
                     cwd=cwd, env=env, start_new_session=True, stdin=sp.DEVNULL,
                     stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     try:
@@ -108,7 +172,7 @@ def smoke(binary, ver):
         port = free(0)
         proc, available = start(binary, ver, port, secrets.token_hex(32), Path(tmp))
         try:
-            if ver.endswith("-intel.2") and "ask_diandian" not in available:
+            if ver.endswith(("-intel.2", "-intel.3")) and "ask_diandian" not in available:
                 raise RuntimeError("missing ask_diandian")
             try:
                 rpc(port, "invalid", "tools/list")
@@ -138,6 +202,9 @@ def managed(active):
 
 def ensure(state):
     active = state["active"]
+    number = binding(active["version"])
+    if number and active.get("binding_sha") != builds.sha(HOME / "bound-account"):
+        raise RuntimeError("本机绑定已变化，已停止，请核对后运行 xhs.py restart")
     if managed(active):
         return probe(PORT, state["token"], active["version"])
     binary = HOME / active["bin"]
@@ -152,37 +219,61 @@ def ensure(state):
 def stop(active):
     if managed(active):
         os.kill(active["pid"], signal.SIGTERM)
-        for _ in range(80):
+        for _ in range(180):
             try:
+                os.kill(active["pid"], 0)
+            except ProcessLookupError:
                 free(PORT)
+                wait_profile()
                 return
-            except OSError:
-                time.sleep(.1)
+            time.sleep(.1)
         raise RuntimeError("previous MCP still busy")
 
 
 def activate(state, new):
     old = state.get("active")
+    if binding(new.get("version", "")):
+        new = dict(new, binding_sha=builds.sha(HOME / "bound-account"))
     stop(old)
     candidate = dict(state, active=new, previous=old)
     try:
         ensure(candidate)
     except Exception:
-        if old:
+        if old and (not protected(new.get("version", "")) or protected(old.get("version", ""))):
             ensure(state)
         raise
     state.update(candidate)
 
 
-def install(state, job, machine, resume=False):
+def first_binding():
+    """Accept a public account number locally, never in argv, logs or the repository."""
+    path = HOME / "bound-account"
+    if path.exists() or path.is_symlink():
+        binding(builds.BASE + "-intel.3")
+        return None
+    if not sys.stdin.isatty():
+        raise RuntimeError("请本人在本机交互终端运行 python3 scripts/xhs.py enable --bind，隐藏输入查询账号的小红书号")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            number = getpass.getpass("查询账号的小红书号（输入隐藏，不是昵称）：").strip()
+    except (getpass.GetPassWarning, EOFError) as exc:
+        raise RuntimeError("无法安全读取小红书号，未绑定") from exc
+    if not re.fullmatch(r"[0-9A-Za-z_-]+", number):
+        raise ValueError("小红书号格式有误，未绑定")
+    return number
+
+
+def install(state, job, machine, resume=False, *, number=None):
     mode, tag = job["action"], job["latest"]
     if mode == "none":
         return
     with tempfile.TemporaryDirectory(dir=HOME) as tmp:
         stage = Path(tmp)
         if mode == "build_intel":
-            src = HOME / ("source-" + tag)
-            ver = builds.build(tag, src, stage, resume=resume)
+            session = number is not None or (HOME / "bound-account").exists()
+            src = HOME / (("source-session-" if session else "source-") + tag)
+            ver = builds.build(tag, src, stage, resume=resume, session=session)
         else:
             ver = builds.download(job, stage)
         binary = stage / f"xiaohongshu-mcp-darwin-{machine}"
@@ -193,29 +284,62 @@ def install(state, job, machine, resume=False):
             stage.rename(target)
         active = dict(tag=tag, version=ver, mode=mode, sha256=digest,
                       bin=str(target.relative_to(HOME) / binary.name))
+        if number is not None:
+            if not protected(ver) or builds.sha(HOME / active["bin"]) != digest:
+                raise RuntimeError("候选版本不支持安全绑定或校验失败")
+            # Only persist after successful build and smoke checks. Never overwrite a binding.
+            with open(HOME / "bound-account", "x", opener=lambda p, f: os.open(p, f, 0o600)) as out:
+                out.write(number + "\n")
         activate(state, active)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("cmd", choices=("enable", "preflight", "upgrade", "rollback", "call", "research", "status"))
+    parser.add_argument("cmd", choices=("enable", "preflight", "upgrade", "rollback", "call", "research", "status", "login", "restart"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--bind", action="store_true", help="Intel Mac 本机私密绑定查询账号")
     args = parser.parse_args()
+    if args.cmd == "enable" and args.value is not None:
+        parser.error("请勿在命令行传入账号，使用 enable --bind")
+    if args.bind and args.cmd != "enable":
+        parser.error("--bind 仅用于 enable")
     machine = arch()
+    if args.bind and machine != "amd64":
+        raise RuntimeError("专用会话版目前仅支持 Intel Mac")
     os.umask(0o077)
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = HOME / "state.json"
     with (HOME / "service.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if args.cmd == "login" else 0))
+        except BlockingIOError:
+            raise RuntimeError("共享服务正在使用中，未重复打开登录窗口") from None
         if not path.exists() and args.cmd != "enable":
             return {"action": "setup_required", "command": "python3 scripts/xhs.py enable"}
         state = json.loads(path.read_text()) if path.exists() else {"token": secrets.token_hex(32)}
+        if args.cmd == "login":
+            return login(state)
+        if args.cmd == "restart":
+            active = state["active"]
+            number = binding(active["version"])
+            stop(active)
+            if number:
+                active["binding_sha"] = builds.sha(HOME / "bound-account")
         if args.cmd == "rollback":
             if not state.get("previous"):
                 raise RuntimeError("no previous version")
             activate(state, state["previous"])
-        if args.cmd in ("upgrade", "enable"):
+        current = state.get("active") or {}
+        use_binding = args.cmd == "enable" and machine == "amd64" and (
+            args.bind or not current or (HOME / "bound-account").exists())
+        if use_binding and not protected(current.get("version", "")):
+            # First deployment uses the tested upstream commit, even if an unguarded
+            # official package exists. Never silently downgrade an existing newer tag.
+            tag = max(builds.BASE, current.get("tag", builds.BASE), key=builds.version)
+            number = first_binding()
+            install(state, {"action": "build_intel", "latest": tag}, machine, args.resume, number=number)
+        elif args.cmd in ("upgrade", "enable"):
             release = builds.latest()
             if args.cmd == "upgrade" and args.value != release["tag_name"]:
                 raise ValueError("target changed, rerun preflight")
@@ -237,7 +361,10 @@ def main():
                        {"name": tool, "arguments": params}, timeout=150)
         a = state["active"]
         result = dict(version=a["version"], pid=a["pid"], endpoint=f"http://{HOST}:{PORT}/mcp",
-                      session_file=(HOME / "cookies.json").is_file(), tools=available)
+                      session_file=(HOME / "cookies.json").is_file(), tools=available,
+                      account_bound=protected(a["version"]),
+                      profile_initialized=(HOME / "chrome-profile/.session-started").is_file(),
+                      browser="headless_shared" if protected(a["version"]) else "legacy")
         if args.cmd == "preflight":
             try:
                 result.update(builds.plan(builds.latest(), machine, a))

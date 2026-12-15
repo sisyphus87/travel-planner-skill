@@ -7,3 +7,7 @@ Chrome with temporary profiles, and adds a local integration test.
 xhs_build.py also uses Go 1.26.5 for this exact commit only.
 Revision intel.2 adds the ask_diandian MCP tool, using the official web
 chat for user-authorized questions, and a local conversation test.
+Revision intel.3 applies session.patch after intel.patch. It adds a private
+persistent Chrome profile, one serialized headless browser, account checks
+before tool execution, and tests for persistence and account mismatch.
+Account selection and login remain local to each Mac user.

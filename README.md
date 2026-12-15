@@ -112,12 +112,15 @@ python3 scripts/ota.py set-key amap
 
 ### 3. 在 Mac 上启用共享小红书服务
 
+**Intel Mac 新装或从旧版迁移**，在本机终端执行以下命令。需要本机 Google Chrome、Git 和 Go。第一步在终端隐藏输入查询账号的小红书号，仅保存在本机。第二步在独立窗口登录，完成后在该窗口按 ⌘Q 退出并自动核对。已经绑定并登录的设备只需预检。
+
 ```bash
-python3 scripts/xhs.py enable
+python3 scripts/xhs.py enable --bind
+python3 scripts/xhs.py login
 python3 scripts/xhs.py preflight
 ```
 
-同一台 Mac、同一系统用户下，Codex 和 ZCode 可共用服务和登录状态。首次登录和安全验证由本人完成。Intel Mac 使用本机 Chrome，进入小红书实查前会检查新版，缺少适配包时可由 Agent 从源码构建。详见[安装、更新与回退](references/xhs-shared.md)。
+同一位 macOS 用户的 Codex、ZCode 共用一个后台 Chrome，日常 Chrome 可以登录其他账号。身份不符或无法核实时停止查询。无需复制 Cookie，换设备须重新绑定和登录。Apple Silicon 仍用 `python3 scripts/xhs.py enable` 安装上游原生版，暂不包含这里的专用会话保护。详见[安装、更新与回退](references/xhs-shared.md)。
 
 预检列出 `ask_diandian` 时可直接调用点点。提问可能留在小红书对话历史里，只发送公开的旅行需求。
 

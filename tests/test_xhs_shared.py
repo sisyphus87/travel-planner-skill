@@ -54,7 +54,8 @@ class SharedMacTests(unittest.TestCase):
 
     def test_failed_switch_restores_old_service(self):
         state = {"active": self.current}
-        with patch.object(xhs, "stop"), patch.object(xhs, "ensure", side_effect=[RuntimeError, None]) as ensure:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(xhs, "stop"), patch.object(xhs, "ensure", side_effect=[RuntimeError, None]) as ensure:
             with self.assertRaises(RuntimeError):
                 xhs.activate(state, dict(tag="v3.0.0"))
             self.assertEqual(ensure.call_count, 2)
@@ -100,3 +101,112 @@ class SharedMacTests(unittest.TestCase):
             request = rpc.call_args.args[3]
             self.assertEqual(request["name"], "ask_diandian")
             self.assertEqual(request["arguments"], {"question":make_question("food", {"topic":"昆明"})})
+
+    def test_bound_session_keeps_guard_across_releases(self):
+        current = dict(self.current, version=b.BASE+"-intel.3", mode="build_intel")
+        self.assertEqual(b.plan(release(b.BASE, "amd64"), "amd64", current)["action"], "none")
+        self.assertEqual(b.plan(release("v2.9.0", "amd64"), "amd64", current)["action"], "build_intel")
+
+    def test_refuses_unprotected_rollback_before_stopping(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(xhs, "stop") as stop:
+            (Path(tmp)/"bound-account").write_text("sample")
+            with self.assertRaises(RuntimeError):
+                xhs.activate({"active": self.current}, dict(self.current, version=b.INTEL))
+            stop.assert_not_called()
+
+    def test_binding_required_and_private(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)):
+            path = Path(tmp)/"bound-account"
+            ver = b.BASE+"-intel.3"
+            with self.assertRaises(RuntimeError):
+                xhs.binding(ver)
+            path.write_text("sample")
+            path.chmod(0o644)
+            with self.assertRaises(RuntimeError):
+                xhs.binding(ver)
+            path.chmod(0o600)
+            self.assertEqual(xhs.binding(ver), "sample")
+            with self.assertRaises(RuntimeError):
+                xhs.ensure({"active": {"version": ver, "binding_sha": "old"}})
+
+    def test_smoke_isolated_from_real_profile(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(xhs.sp, "Popen") as popen, patch.object(xhs, "probe"), \
+             patch.dict(xhs.os.environ, XHS_PROFILE_DIR="/other", XHS_EXPECTED_NUMBER="other"):
+            popen.return_value.poll.return_value = None
+            path = Path(tmp)/"bound-account"
+            path.write_text("expected")
+            path.chmod(0o600)
+            for cwd, name in [(Path(tmp), "expected"), (Path(tmp)/"temp", "smoke-test")]:
+                xhs.start(Path("/fake"), b.BASE+"-intel.3", 0, "key", cwd)
+                args = popen.call_args
+                self.assertIn("-headless=true", args.args[0])
+                self.assertEqual(args.kwargs["env"]["XHS_PROFILE_DIR"], str(cwd/"chrome-profile"))
+                self.assertEqual(args.kwargs["env"]["XHS_EXPECTED_NUMBER"], name)
+
+    def test_manual_login_uses_same_profile_then_checks_identity(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(xhs, "stop") as stop, patch.object(xhs, "ensure") as ensure, \
+             patch.object(xhs, "rpc") as rpc, patch.object(xhs.sp, "run") as run, \
+             patch.object(xhs, "free"), patch.dict(xhs.os.environ, XHS_SYSTEM_CHROME=sys.executable):
+            path = Path(tmp)/"bound-account"
+            path.write_text("expected")
+            path.chmod(0o600)
+            xhs.login({"active": {"version": b.BASE+"-intel.3"}, "token":"test"})
+            stop.assert_called_once()
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertIn("--user-data-dir=" + str(Path(tmp)/"chrome-profile"), args)
+            self.assertFalse(any("headless" in arg or "remote-debugging" in arg for arg in args))
+            self.assertTrue((Path(tmp)/"chrome-profile/.session-started").is_file())
+            ensure.assert_called_once()
+            self.assertEqual(rpc.call_args.args[3]["name"], "check_login_status")
+
+    def test_fresh_intel_and_legacy_migration_select_guarded_build(self):
+        for args, initial in [([], None), (["--bind"], dict(self.current, version=b.INTEL))]:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+                 patch.object(xhs, "arch", return_value="amd64"), patch.object(xhs.os, "umask"), \
+                 patch.object(sys, "argv", ["xhs.py", "enable", *args]), \
+                 patch.object(sys.stdin, "isatty", return_value=True), \
+                 patch.object(xhs.getpass, "getpass", return_value="sample-account"), \
+                 patch.object(b, "latest", side_effect=AssertionError("unexpected release download")), \
+                 patch.object(xhs, "install", side_effect=RuntimeError("test stop")) as install:
+                if initial:
+                    xhs.write(Path(tmp)/"state.json", {"active":initial})
+                with self.assertRaisesRegex(RuntimeError, "test stop"):
+                    xhs.main()
+                self.assertEqual(install.call_args.args[1], {"action":"build_intel", "latest":b.BASE})
+                self.assertEqual(install.call_args.kwargs["number"], "sample-account")
+                self.assertFalse((Path(tmp)/"bound-account").exists())
+
+    def test_binding_never_prompts_without_tty_or_replaces_existing(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(sys.stdin, "isatty", return_value=False), patch.object(xhs.getpass, "getpass") as prompt:
+            with self.assertRaises(RuntimeError):
+                xhs.first_binding()
+            path = Path(tmp)/"bound-account"
+            path.write_text("sample")
+            path.chmod(0o600)
+            self.assertIsNone(xhs.first_binding())
+            self.assertEqual(path.read_text(), "sample")
+            prompt.assert_not_called()
+
+    def test_bound_install_only_writes_private_number_after_smoke(self):
+        def build(tag, src, stage, **kwargs):
+            self.assertTrue(kwargs["session"])
+            (stage/"xiaohongshu-mcp-darwin-amd64").write_bytes(b"fixture")
+            return b.BASE+"-intel.3"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
+             patch.object(b, "build", side_effect=build), patch.object(xhs, "smoke", side_effect=[RuntimeError("smoke"),None]), \
+             patch.object(xhs, "activate") as activate:
+            args = ({}, {"action":"build_intel","latest":b.BASE}, "amd64")
+            with self.assertRaisesRegex(RuntimeError,"smoke"):
+                xhs.install(*args, number="sample-account")
+            path = Path(tmp)/"bound-account"
+            self.assertFalse(path.exists())
+            activate.assert_not_called()
+            xhs.install(*args, number="sample-account")
+            self.assertEqual(path.stat().st_mode & 0o777,0o600)
+            self.assertEqual(path.read_text().strip(),"sample-account")
+            self.assertNotIn("sample-account",str(activate.call_args))
