@@ -2,7 +2,7 @@
 
 仓库中的 `chengdu-2026-09-18.json` 是历史测试数据，只用于检查生成器和页面。以下命令在临时目录中创建一份示例工作文件，不会改动原样例，也不会访问旅行平台。
 
-## 一次生成三份成品
+## 一次生成两版 HTML
 
 在 Skill 根目录执行以下命令。示例中的住宿选择仅适用于这份测试数据。真实行程由 Agent 按[实际选择](../references/plan-checks.md)记录。
 
@@ -21,7 +21,7 @@ JSON
 python3 scripts/build_guide.py "$demo_dir/trip.json" --as-of 2026-08-24
 ```
 
-终端会打印 `trip.md`、`trip.html` 和 `offline_flat.html` 的路径。默认浏览器验收需要 Node.js、Playwright 和 Chrome 或 Chromium。缺少浏览器依赖时，可在最后一条命令末尾加 `--manual-qa`，随后按[验收步骤](../references/user-playbook.md#guide-qa)手动检查。
+终端会打印 `trip.html` 和 `offline_flat.html` 的路径。`--as-of` 会禁用上传。如需同时导出本地 `trip.md`，加 `--markdown`。默认浏览器验收需要 Node.js、Playwright 和 Chrome 或 Chromium。缺少浏览器依赖时，可在最后一条命令末尾加 `--manual-qa`，随后按[验收步骤](../references/user-playbook.md#guide-qa)手动检查。
 
 `--as-of` 只用于冻结历史样例的核对日期。真实行程使用当天日期，按[数据结构](../references/trip-schema.json)记录本次五类来源、预订状态、Plan B、安全提醒和复核时间。
 
@@ -34,7 +34,7 @@ python3 scripts/test_day_route_urls.py examples/chengdu-2026-09-18.json
 
 ## 文件命名
 
-新行程建议单独建目录，使用 `trip.json` 和 `trip.plan.json`。如果使用自定义名称，比如 `route.json`，相应工作文件为 `route.plan.json`，可选设计文件为 `route.design.json`，输出为 `route.md`、`route.html` 和 `route.offline.html`。
+新行程建议单独建目录，使用 `trip.json` 和 `trip.plan.json`。如果使用自定义名称，比如 `route.json`，相应工作文件为 `route.plan.json`，可选设计文件为 `route.design.json`，默认输出为 `route.html` 和 `route.offline.html`。
 
 ## 安全与来源
 

@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Publish a checked pair of travel guides to an existing GitHub Pages site."""
+from __future__ import annotations
+
+import argparse
+from datetime import date
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+from urllib.parse import unquote
+
+from check_plan import public_only
+from trip_slug import city_slug
+
+CONFIG = Path.home() / ".travel-planner/pages.json"
+SLUG = r"[0-9]{8}-[a-z0-9]+(?:-[a-z0-9]+)*"
+LIMIT = 12 * 1024 * 1024
+
+
+class PublicationError(Exception):
+    """Safe status for the caller. Never echo subprocess output or itinerary data."""
+
+
+def settings():
+    if CONFIG.is_symlink() or CONFIG.parent.is_symlink():
+        raise PublicationError("发布配置不能是符号链接")
+    if not CONFIG.exists():
+        return None
+    st = CONFIG.stat()
+    if not CONFIG.is_file() or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PublicationError("请检查本机 pages.json 的所有者与权限 600")
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict) or type(cfg.get("sync_on_delivery")) is not bool:
+        raise PublicationError("pages.json 需要布尔值 sync_on_delivery")
+    if not cfg["sync_on_delivery"]:
+        return None
+    if (not all(isinstance(cfg.get(k), str) for k in ("repository", "branch", "site"))
+            or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*", str(cfg.get("repository")))
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", str(cfg.get("branch", "")))
+            or cfg.get("visibility") != "public"
+            or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/(?:[a-zA-Z0-9._-]+/)*", str(cfg.get("site")))):
+        raise PublicationError("请核对 pages.json 的仓库、分支、公开可见性与 HTTPS 站点根地址")
+    return cfg
+
+
+def eligible(path, trip):
+    """Keep fixtures, archived files and explicitly marked drafts offline."""
+    if {"examples", "tests", "_history"} & set(Path(path).resolve().parts):
+        return False
+    if trip.get("draft") or trip.get("private") or trip.get("demo") or trip.get("example"):
+        return False
+    if re.match(r"^(?:demo|test|sample|example|fixture)(?:[-_]|$)", str(trip.get("trip_id")), re.I):
+        return False
+    if any(marker in json.dumps(trip, ensure_ascii=False)
+           for marker in ("demo-estimate", "示例数据", "仅供测试")):
+        return False
+    return not any("示例" in str(s) for s in trip.get("assumptions") or [])
+
+
+# Redact before rendering, so the itinerary JSON, checklist, URLs and both visible
+# versions agree. Reject ambiguous credentials instead of trying to repair them.
+SENSITIVE = re.compile(
+    r"(?:https?://[^/\s]+@|(?:[?&#])(?:k|key|api[_-]?key|token|xsec_token|access_token|jwt|sign|signature)="
+    r"(?!\$\{window\.AMAP_KEY\})[^&\s\"'<>]+|(?:sk-|tc-|ghp_|github_pat_)[a-z0-9_-]{20,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+\S+|(?:https?://)?(?:127\.0\.0\.1|localhost)[:/]|"
+    r"file:///|/Users/|/home/|[a-z0-9._%+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}|"
+    r"(?<![0-9a-z])[a-f0-9]{32}(?![0-9a-z])|"
+    r"(?:身份证号|取票号|检票码|取票码|订单号|预约码|车牌|手机号|乘客姓名)\s*[:：]?\s*[a-z0-9-]{4,})", re.I)
+PHONE = re.compile(r"(?<![a-zA-Z0-9])(?:\+?86[- ]?)?1[3-9](?:[- ]?\d){9}(?![a-zA-Z0-9])")
+ID_NUMBER = re.compile(r"(?<![a-zA-Z0-9])\d{17}[\dXx](?![a-zA-Z0-9])")
+SEAT = re.compile(r"\d{1,2}车(?:厢)?[ ：:]*\d{1,2}[A-F](?:\s*/\s*\d{0,2}[A-F])?")
+PLATE = re.compile(r"[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]\s*[A-Z][· ]?[A-Z0-9]{5,6}\b")
+PRIVATE_FIELD = re.compile(
+    r"(?:phone|mobile|contact|passenger|driver|real_name|guest_name|id_card|passport|license_plate|"
+    r"ticket_no|order|booking_code|pickup_code|password|token|cookie|secret|api_key|authorization|"
+    r"身份证号|联系电话|手机号|订单号|取票号|检票码|乘客姓名|司机姓名|车牌|座位号)(?:_.*)?$|seat(?:_no|_number)?$", re.I)
+
+
+def check_text(text):
+    plain = unquote(html.unescape(text))
+    if any(rx.search(plain) for rx in (SENSITIVE, PHONE, ID_NUMBER, SEAT, PLATE)):
+        raise PublicationError("发现可能的私密信息、签名链接或本地地址，请检查公开副本")
+
+
+def redact(value):
+    if isinstance(value, dict):
+        return {k: redact(v) for k, v in value.items() if not PRIVATE_FIELD.fullmatch(k) and k != "deleted"}
+    if isinstance(value, list):
+        return [redact(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    text = re.sub(r"(姓名|联系人|乘客|入住人|导游|司机)[：:]\s*[\u4e00-\u9fff·]{2,6}(?=[，、。；\s]|$)", r"\1见订单", value)
+    text = re.sub(r"(司机|联系人|乘客|入住人|导游)[：: ]*[\u4e00-\u9fff]{2,4}(?=[，、 ]*1[3-9]\d{9})", r"\1", text)
+    text = re.sub(r"(取票号|取票码|检票码|订单号?|预约码|身份证号)[：: ]*[A-Za-z0-9-]{4,}", r"\1见原订单", text)
+    for rx, label in ((ID_NUMBER, "证件已隐藏"), (PHONE, "电话见订单"), (SEAT, "座位见车票"), (PLATE, "车牌见订单")):
+        text = rx.sub(label, text)
+    check_text(text)
+    return text
+
+
+def embedded(page):
+    match = re.search(r"window\.tripData\s*=\s*", page)
+    if not match:
+        raise PublicationError("缺少交互版行程数据")
+    return json.JSONDecoder().raw_decode(page[match.end():])[0]
+
+
+def check_pair(page, flat):
+    trip = embedded(page)
+    public_only(trip)
+    flat_text = html.unescape(re.sub(r"<[^>]*>", "", flat))
+    if (not trip.get("days") or any("weather_points" in d for d in trip["days"])
+            or trip["trip_name"].split("（")[0].strip() not in flat_text
+            or trip != redact(trip) or re.search(r"<(?:script|details|input)\b", flat, re.I)
+            or any(d["date"] not in flat for d in trip["days"])):
+        raise PublicationError("两版日期或公开字段异常，请复核行程、静态版和天气点")
+    for text in (page, flat):
+        if not 0 < len(text.encode()) <= LIMIT or "</html>" not in text.lower():
+            raise PublicationError("HTML 不完整或超过 12 MiB")
+        check_text(text)
+    return trip
+
+
+def command(args, cwd=None, data=None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", GH_HOST="github.com")
+    try:
+        p = subprocess.run(args, input=data, cwd=cwd, env=env, capture_output=True, timeout=45)
+    except (OSError, subprocess.TimeoutExpired):
+        raise PublicationError(f"{args[0]} 不可用或操作超时") from None
+    if p.returncode:
+        raise PublicationError(f"{args[0]} 操作未成功，请检查网络、登录与权限")
+    return p.stdout
+
+
+def api(endpoint):
+    for attempt in range(2):
+        try:
+            return json.loads(command(["gh", "api", "--hostname", "github.com", endpoint]))
+        except PublicationError:
+            if attempt:
+                raise
+
+
+def target(cfg):
+    repo = cfg["repository"]
+    info = api("repos/" + repo)
+    pages = api(f"repos/{repo}/pages")
+    if (info["full_name"].lower() != repo.lower() or info["visibility"] != "public"
+            or not info["permissions"]["push"] or not pages.get("public")
+            or pages.get("build_type") != "legacy" or pages["html_url"] != cfg["site"]
+            or pages.get("source") != {"branch": cfg["branch"], "path": "/"}):
+        raise PublicationError("GitHub 仓库或 Pages 来源与本机授权不一致，未上传")
+
+
+def route(trip, index, names, requested=None):
+    identity = trip.get("trip_id")
+    if identity is not None and (not isinstance(identity, str) or not identity.strip()):
+        raise PublicationError("无效 trip_id")
+    if not identity and not requested:
+        raise PublicationError("新旅行需要稳定的 trip_id。迁移旧页时请明确指定 --pages-path")
+    stamp = hashlib.sha256(identity.encode()).hexdigest() if identity else ""
+    matches = re.findall(rf'<a class="card" href="\./({SLUG})/" data-trip="{stamp}">', index) if stamp else []
+    if len(matches) > 1 or (matches and requested and requested != matches[0]):
+        raise PublicationError("同一旅行的发布路径有冲突")
+    if requested is not None and not re.fullmatch(SLUG, requested):
+        raise PublicationError("发布路径应为 YYYYMMDD-目的地拼音")
+    if matches:
+        return matches[0], stamp
+    if requested:
+        return requested, stamp
+    prefix = date.fromisoformat(trip["days"][0]["date"]).strftime("%Y%m%d")
+    hint = str(trip.get("trip_slug", "")).removesuffix("-" + trip["days"][0]["date"])
+    try:
+        slug = hint if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", hint) else city_slug(trip["city"])
+    except (KeyError, ValueError):
+        slug = "trip-" + stamp[:10]
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        slug = "trip-" + stamp[:10]
+    name = prefix + "-" + slug
+    if name in names:
+        name += "-" + stamp[:10]
+    return name, stamp
+
+
+def catalogs(index, readme, site, slug, stamp, trip):
+    """Replace only this guide's entries, retaining existing hand-written content."""
+    first = date.fromisoformat(trip["days"][0]["date"]).isoformat()
+    last = date.fromisoformat(trip["days"][-1]["date"]).isoformat()
+    title = html.escape(" ".join(trip["trip_name"].split())[:96])
+    title_md = re.sub(r"([\\\[\]|*_~])", r"\\\1", title)
+    span = first if first == last else first + " 至 " + last
+    url = site + slug + "/"
+    tag = f' data-trip="{stamp}"' if stamp else ""
+    entry = (f'<a class="card" href="./{slug}/"{tag}><div class="date">{span}</div>'
+             f'<div class="name">{title}</div></a>\n'
+             f'<a class="extra" href="./{slug}/offline_flat.html">{title} · 静态展开版 ↗</a>\n')
+    row = f'| {first} | [{title_md}]({url}) | [打开静态版]({url}offline_flat.html) |\n'
+    if not index:
+        index = ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+                 '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                 '<title>旅行攻略</title><style>body{max-width:42rem;margin:auto;padding:1rem;font:18px/1.6 sans-serif}'
+                 '.card{display:block;border-top:1px solid #ccc;padding-top:1rem;margin-top:1rem}'
+                 '.date,.extra{font-size:.9rem}</style></head><body><header><h1>旅行攻略</h1></header>\n</body></html>\n')
+    index = re.sub(rf'<a class="(?:card|extra)" href="\./{slug}/(?:offline_flat\.html)?"[^>]*>.*?</a>[ \t]*\n?',
+                   "", index, flags=re.S)
+    if f'./{slug}/' in index:
+        raise PublicationError("旧目录入口格式不明确，请先核对该路径")
+    cards = list(re.finditer(r'<a class="card" href="\./[^"]+/"[^>]*><div class="date">(\d{4}-\d\d-\d\d)', index))
+    end = re.search(r"<footer\b|</body>", index)
+    if not end:
+        raise PublicationError("目录缺少可插入的位置，保留原站点")
+    pos = next((m.start() for m in cards if m[1] < first), end.start())
+    index = index[:pos] + entry + index[pos:]
+    lines = [line for line in readme.splitlines(True) if not (line.startswith("| ") and f"]({url})" in line)]
+    rows = [(i, line[2:12]) for i, line in enumerate(lines) if re.match(r"^\| \d{4}-\d\d-\d\d \| ", line)]
+    if rows:
+        pos = next((i for i, day in rows if day < first), rows[-1][0]+1)
+    else:
+        header = "| 出发日期 | 交互攻略 | 静态展开版 |"
+        pos = next((i+2 for i, line in enumerate(lines) if line.strip() == header), None)
+        if pos is None:
+            lines.append(f"\n\n[打开全部攻略]({site})\n\n{header}\n| --- | --- | --- |\n")
+            pos = len(lines)
+    lines.insert(pos, row)
+    return index, "".join(lines)
+
+
+def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False):
+    # No checkout, hooks from the repository, local index or working files involved.
+    def git(*args, data=None):
+        return command(["git", "-c", "http.version=HTTP/1.1", "-c", "credential.helper=",
+                        "-c", "credential.helper=!gh auth git-credential", *args], directory, data)
+
+    ref = "refs/heads/" + cfg["branch"]
+    git("init", "-q")
+    for attempt in range(2):
+        try:
+            git("fetch", "-q", "--no-tags", "--depth=1", origin, ref)
+            break
+        except PublicationError:
+            if attempt:
+                raise
+    base = git("rev-parse", "FETCH_HEAD").decode().strip()
+    git("read-tree", base)
+    paths = {}
+    for record in git("ls-tree", "-rz", base).decode().strip("\0").split("\0"):
+        if record:
+            meta, path = record.split("\t", 1)
+            paths[path] = meta.split()
+
+    def read(path):
+        if path not in paths:
+            return ""
+        if paths[path][0] != "100644":
+            raise PublicationError("目标必须为普通文件")
+        return git("cat-file", "blob", paths[path][2]).decode()
+
+    index, readme = read("index.html"), read("README.md")
+    names = {p.split("/")[0] for p in paths}
+    slug, stamp = route(trip, index, names, requested)
+    main, offline = slug + "/index.html", slug + "/offline_flat.html"
+    if slug in names:
+        previous = embedded(read(main))
+        old_id = previous.get("trip_id")
+        if ((old_id and old_id != trip.get("trip_id")) or
+                (not old_id and (not requested or previous["days"][0]["date"] != trip["days"][0]["date"]))):
+            raise PublicationError("目录已属于其他行程，未覆盖")
+    # A pre-existing manually curated card does not need rewriting if this
+    # legacy pair and both links already match the published version.
+    already_linked = all(f'./{name}"' in index and f"({cfg['site']}{name})" in readme
+                         for name in (slug + "/", offline))
+    stable = not stamp or f'data-trip="{stamp}"' in index
+    if not (already_linked and stable and page == read(main) and flat == read(offline)):
+        index, readme = catalogs(index, readme, cfg["site"], slug, stamp, trip)
+    files = {main: page, offline: flat, "index.html": index, "README.md": readme}
+    changes = {name: text for name, text in files.items() if read(name) != text}
+    if dry_run:
+        print("预览，未上传。待更新文件", ", ".join(changes) or "无")
+        return base, slug, files
+    if not changes:
+        return base, slug, files
+    for name, text in changes.items():
+        blob = git("hash-object", "-w", "--stdin", data=text.encode()).decode().strip()
+        git("update-index", "--add", "--cacheinfo", "100644", blob, name)
+    tree = git("write-tree").decode().strip()
+    user = api("user")
+    login = user["login"]
+    email = f"{int(user['id'])}+{login}@users.noreply.github.com"
+    new = git("-c", "user.name=" + login, "-c", "user.email=" + email,
+              "commit-tree", tree, "-p", base, "-m", "Update travel guide " + slug).decode().strip()
+    # An ordinary fast-forward push rejects a competing update. Never force or
+    # automatically replay a stale guide over someone else's newer edition.
+    try:
+        git("push", "-q", origin, new + ":" + ref)
+    except PublicationError:
+        if not git("ls-remote", origin, ref).startswith((new + "\t").encode()):
+            raise PublicationError("推送未确认，检查远端并发更新和 GitHub 权限后再试") from None
+    return new, slug, files
+
+
+def fetch_url(url):
+    response = command(["curl", "--disable", "--silent", "--fail", "--compressed", "--http1.1",
+                        "--max-time", "15", "--max-filesize", str(LIMIT), "--proto", "=https",
+                        "--write-out", "%{http_code}", url])
+    if not response.endswith(b"200"):
+        raise PublicationError("页面未返回 HTTP 200")
+    return response[:-3]
+
+
+def verify(cfg, sha, files, attempts=18):
+    repo, site = cfg["repository"], cfg["site"]
+    # The remote SHA binds all four blobs, including README. Pages serves the
+    # directory URL instead of index.html. Never accept an old cached HTML page.
+    pending = {site + name.removesuffix("index.html"): text.encode()
+               for name, text in files.items() if name.endswith(".html")}
+    built = False
+    deadline = time.monotonic() + 150
+    for i in range(attempts):
+        if time.monotonic() > deadline:
+            break
+        if i:
+            time.sleep(5)
+        try:
+            if not built:
+                state = api(f"repos/{repo}/pages/builds/latest")
+                if state.get("commit") != sha:
+                    continue
+                if state["status"] == "errored":
+                    break
+                if state["status"] != "built":
+                    continue
+                built = True
+            for url in list(pending):
+                if fetch_url(url + "?v=" + sha[:12]) == pending[url]:
+                    del pending[url]
+            if not pending:
+                current = api(f"repos/{repo}/commits/{cfg['branch']}")
+                if current["sha"] == sha:
+                    return
+                break
+        except PublicationError:
+            continue
+    raise PublicationError("Pages 构建或线上内容未核实，请检查部署状态并重试")
+
+
+def publish(cfg, page, flat, requested=None, dry_run=False):
+    trip = check_pair(page, flat)
+    if not eligible(Path("."), trip):
+        raise PublicationError("示例、草案或私密行程不能发布")
+    target(cfg)
+    with TemporaryDirectory(prefix="guide-pages-") as directory:
+        origin = "https://github.com/" + cfg["repository"] + ".git"
+        sha, slug, files = sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run)
+    if dry_run:
+        return
+    print("远端提交", sha, flush=True)
+    try:
+        verify(cfg, sha, files)
+    except (PublicationError, ValueError, KeyError, TypeError) as exc:
+        raise PublicationError(f"仓库已有提交 {sha[:12]}，Pages 尚未核实") from exc
+    url = cfg["site"] + slug + "/"
+    print("交互版", url)
+    print("静态展开版", url + "offline_flat.html")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="核对发布配置，或发布一对已经人工验收的旧版路书")
+    parser.add_argument("--check", action="store_true", help="只读核实 Pages 配置和权限")
+    parser.add_argument("--reviewed", nargs=2, type=Path, metavar=("INTERACTIVE", "FLAT"),
+                        help="已核对两版为同一旅行且适合公开。仅用于旧稿换肤或人工验收")
+    parser.add_argument("--pages-path", help="既有旅行的目录名")
+    parser.add_argument("--dry-run", action="store_true", help="只读比较，不推送")
+    args = parser.parse_args()
+    if args.check == bool(args.reviewed):
+        parser.error("请选择 --check 或 --reviewed 交互版 静态版")
+    try:
+        cfg = settings()
+        if not cfg:
+            raise PublicationError("本机未开启 Pages 同步")
+        if args.check:
+            target(cfg)
+            state = api("repos/" + cfg["repository"] + "/pages/builds/latest")
+            print("已核实仓库、分支、写入权限与 Pages 来源", cfg["site"], state["status"])
+            return
+        page, flat = args.reviewed
+        if any(p.is_symlink() or p.suffix != ".html" or not eligible(p, {}) for p in (page, flat)):
+            raise PublicationError("请使用已验收的正式 HTML 文件")
+        publish(cfg, page.read_text(encoding="utf-8"), flat.read_text(encoding="utf-8"),
+                args.pages_path, args.dry_run)
+    except PublicationError as exc:
+        parser.error(str(exc))
+    except (ValueError, KeyError, TypeError, OSError, IndexError, AttributeError):
+        parser.error("请检查发布配置、行程字段和文件内容，未确认上线")
+
+
+if __name__ == "__main__":
+    main()

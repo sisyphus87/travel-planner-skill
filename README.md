@@ -2,7 +2,7 @@
 
 一款给 Codex、ZCode 等 AI Agent 使用的旅行规划 Skill。先和你商量去哪儿、住哪儿，选好再把车次、门票、餐馆和预算排到每天。途中遇到航班改点、景区闭馆，也可以接着原行程调整。
 
-**一次定稿，三种读法。** 在聊天里看完整攻略，出门用手机交互版勾选待办、打开导航，发给同行人时可以选无需 JavaScript 的静态展开版。
+**默认交付两版 HTML。** 出门用交互版勾选待办、打开导航，离线时看静态展开版。开启 [GitHub Pages 同步](references/deployment.md)后，定稿和修改都会更新原链接。
 
 [核心能力](#核心能力) · [检索平台一览](#检索平台一览) · [试着这样聊](#试着这样聊) · [酒店比价](#酒店怎么选) · [交通与吃饭](#交通与吃饭) · [行程调整](#定稿与改行程) · [生成路书](#生成路书) · [安装与配置](#安装与配置) · [模块与提示词](#模块与提示词维护)
 
@@ -15,7 +15,7 @@
 | 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
 | 找顺路餐厅 | 按用餐时间、分店距离和实访反馈选主店与备选 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
-| 定稿或只改外观 | 定稿交付三份同源攻略。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
+| 定稿或只改外观 | 定稿交付两版同源 HTML。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
 
 ## 检索平台一览
 
@@ -85,7 +85,6 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 
 | 成品 | 适合怎么用 |
 | --- | --- |
-| `trip.md` 对话版 | 通读每天的路线、吃住、交通、预算、预订和风险提醒。 |
 | `trip.html` 交互版 | 按天切换，展开行前和每日清单，勾选后查看进度。沿时间线查班次、攻略、原帖和地图导航。 |
 | `offline_flat.html` 静态展开版 | 在手机文件预览器里直接看每日行程与预算。所有内容默认展开，打开导航和外部链接时仍需相应应用或网络。 |
 
@@ -93,7 +92,7 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 
 **改一站，连着检查后面的安排。** 例如去程改为中转，首日时间线会列出出发站、换乘站和到达站，区分提前到站与实际发车。返程航班提前时，还要复核上一站结束时间、取行李、去机场的路程和安检余量。改动后同步更新受影响的预约、餐厅、行动项、Plan B 和预算。
 
-**出发前可以再问**「帮我复核明天的行程」。Agent 会按需重查天气预警、临时闭馆、预约和末班车。复核由对话触发。需要公开链接时，先确认分享范围，尤其留意日期和住宿位置。
+**出发前可以再问**「帮我复核明天的行程」。Agent 会按需重查天气预警、临时闭馆、预约和末班车。复核由对话触发。公开分享前请留意日期和住宿位置。
 
 [定稿检查](references/plan-checks.md) · [多轮修改](references/multi-turn-protocol.md) · [行前复核](references/recheck-and-safety.md)
 
@@ -112,9 +111,10 @@ python3 scripts/build_guide.py /path/to/trip.json
 | `trip.design.json` | 可选的本次视觉配置。插图放在同一目录，生成时嵌入两份 HTML。 |
 
 - **新旅行**使用独立目录和新的 `trip_id`。同一行程的输入文件共用这个标识，后续调整时沿用。清单进度、地图折叠状态和自填预算分开保存。
-- **重新生成**会先检查决定是否已确认、行程数据是否一致，再生成三份成品。浏览器会在手机宽度下模拟系统亮色与深色，逐日核对时间线、导航目标、勾选记忆及提示文字对比度。通过后将旧成品归档到 `_history/`，在输入目录写入新版。
+- **重新生成**会先检查决定是否已确认、行程数据是否一致，再生成两版 HTML。浏览器会在手机宽度下模拟系统亮色与深色，逐日核对时间线、导航目标、勾选记忆及提示文字对比度。通过后将旧成品归档到 `_history/`，在输入目录写入新版。
 - **迁移旧攻略**时，先把只存在于旧 HTML 或项目脚本里的清单和攻略核对后补回本次数据。只需换肤时可用 [style_guide.py](scripts/style_guide.py) 另存新版。
-- **分享给同行人**时只选所需成品。交互版源码含旅客行程数据，分享前检查私人信息。生成命令不会上传文件、预订或付款。
+- **自动同步**由[发布脚本](scripts/publish_pages.py)读取本机 `~/.travel-planner/pages.json`。仅在用户授权并启用后上传公开副本、更新网站目录和 README，核验两版网页后给出直链。新安装默认只在本地生成。详见[配置与隐私](references/deployment.md)。
+- **只在本地生成**加 `--local-only`。**只预览发布差异**加 `--dry-run`。需要文字版时加 `--markdown` 另存 `trip.md`，仅供本机使用。已存在的 Markdown 不随默认构建更新。
 
 [运行内置样例](examples/README.md) · [数据结构](references/trip-schema.json) · [浏览器验收](references/user-playbook.md#guide-qa)
 
@@ -170,7 +170,7 @@ python3 scripts/xhs.py preflight
 | 查价时问什么、哪些平台参与 | [OTA 查询话术](scripts/ota_prompts.py)只拼公开问题。[查询规则](references/domestic-ota.md)解释适用渠道和返回值，[接口实现](scripts/ota.py)负责请求和解析 | [话术测试](tests/test_query_prompts.py) · [平台测试](tests/test_ota.py) |
 | 点点初筛和实访核查 | [点点模板](scripts/xhs_prompts.py)按当前旅行决定组织问题，Agent 可带着疑点追问或直接查原帖和评论。[原帖核验](references/xhs-research.md)决定哪些证据可用 | [共享服务与提问测试](tests/test_xhs_shared.py) |
 | 信息可靠性与天气 | [来源规范](references/data-sources.md)处理证据冲突。[天气规则](references/weather.md)与[查询脚本](scripts/weather.cjs)处理预报期和预警 | [天气测试](tests/weather.test.cjs) · [时效校验](tests/test_weather.py) |
-| 定稿数据、版式与发布 | [字段](references/trip-schema.json) · [私有选择](references/plan-checks.md) · [构建](scripts/build_guide.py) · [浏览器验收](scripts/check_guide.cjs) · [授权分享](references/deployment.md) | [内置样例](examples/README.md)生成三份成品，逐日核对并目检 |
+| 定稿数据、版式与发布 | [字段](references/trip-schema.json) · [私有选择](references/plan-checks.md) · [构建](scripts/build_guide.py) · [浏览器验收](scripts/check_guide.cjs) · [授权分享](references/deployment.md) | [内置样例](examples/README.md)生成两版 HTML，逐日核对并目检 |
 
 **回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
 

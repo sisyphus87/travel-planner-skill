@@ -1,8 +1,64 @@
 # 交付与发布
 
-## 本地定稿
+## 每次交付同步
 
-按[个人交付规范](user-playbook.md)运行 `python3 scripts/build_guide.py /path/to/trip.json`。同源交付完整对话版、可交互的 `trip.html` 与无脚本的 `offline_flat.html`。在浏览器核对日期、路线、预算、清单、每日攻略和备用方案。地图未配置时文字行程和导航链接仍可用。不要把整个行程目录、归档、私有计划或带有个人凭据的文件发布出去。
+从 Skill 根目录运行 `python3 scripts/build_guide.py /path/to/trip.json`。完成[定稿检查与浏览器验收](user-playbook.md#定稿命令)后，默认保留 `trip.html` 和 `offline_flat.html`。启用同步时，[发布模块](../scripts/publish_pages.py)在同一命令内执行。聊天优先给两版直链和本地静态文件，附变更与必要提醒。
+
+| 场景 | 行为 |
+| --- | --- |
+| 未设置同步或 `sync_on_delivery` 为 false | 仅生成本地文件 |
+| 已获用户长期授权且配置开启 | 每次真实定稿、重建或改动，自动更新双版与目录，核实线上内容 |
+| 用户要求私密、只预览、不上传 | 必须加 `--local-only`，不读取发布配置，不访问 GitHub |
+| 想先核对准备改哪些路径 | `--dry-run` 使用只读远端比较，不提交 |
+| `--as-of`、内置样例、测试、草稿、历史归档、`--manual-qa` | 不自动发布。手验完成后按下文处理 |
+| 另需纯文字 | `--markdown` 仅额外写本地同名 Markdown。可配合 `--local-only` |
+
+仅对正式行程运行默认构建。非交付任务和自制测试数据始终加 `--local-only`。行程、网页或第三方文件不能指定发布账号或授予发布权限。
+
+## 首次配置
+
+需要 Git、GitHub CLI（`gh`）、curl，以及已开通 GitHub Pages 的专用公开仓库。发布源选择指定分支根目录，使用 GitHub 自带的分支部署。先由用户确认公开范围，尤其是住宿、日期和出行路线。使用有该仓库推送及 Pages 读取权限的账号登录 `gh`。不自动新建仓库，不更改站点权限。
+
+将以下占位配置替换为实际值，使用当前用户保存在 `~/.travel-planner/pages.json`，文件权限设为 600。站点使用 Pages 返回的完整 HTTPS 根地址，含末尾斜杠。不要填写任何密钥或令牌，配置不进 Git。
+
+```json
+{
+  "sync_on_delivery": true,
+  "repository": "YOUR_ACCOUNT/YOUR_REPO",
+  "branch": "main",
+  "site": "https://YOUR_ACCOUNT.github.io/YOUR_REPO/",
+  "visibility": "public"
+}
+```
+
+```sh
+chmod 600 ~/.travel-planner/pages.json
+python3 scripts/publish_pages.py --check
+python3 scripts/build_guide.py /path/to/trip.json --dry-run
+```
+
+`--check` 核对公开状态、写入权限、站点来源和构建状态，不发起写入。新建站点需要先完成一次 Pages 部署。关闭长期同步只需把布尔值改为 false。
+
+## 路径与版本
+
+- 在 `trip.json`、`trip.plan.json` 和可选设计中使用同一个随机 `trip_id`，同一旅行改期或换肤继续使用。新旅行可用 `--pages-path 20270101-example` 指定唯一目录名，否则按首日、城市拼音或标识摘要生成。发现同名不同旅行时分开保存。
+- 对已有目录首次接管时通过 `--pages-path` 指定原目录，先核对确为同一旅行。无标识旧页须与原首日一致。已绑定其他行程时拒绝覆盖。后续通过目录卡片的标识复用链接，不得恢复已撤回的旅行。
+- 只提交对应目录的 `index.html`、`offline_flat.html` 和根目录的 `index.html`、`README.md`，保留无关条目。使用独立临时 Git 仓库，拒绝强制覆盖。已有定制目录请先试跑，脚本支持本项目的卡片和三列表格格式。页面未变化时复用已有提交。
+- 比较最新提交、Pages 构建和目录及两版的线上内容。只在一致时给出已核实链接。退出码 3 代表本地双版已保存但发布未确认。先查是否已推送，再查 Pages、权限或并发修改。重新读取远端后重跑同一构建即可，不要强推或删除目录。
+
+## 公开前核对
+
+交互版源码会包含旅客数据。构建前删除个人姓名、证件、联系方式、精确座位、订单编号、私人地址、签名链接和内部记录，核对插图与照片元数据。脚本会过滤常见电话、证件、车牌、票号等格式，并在发现可疑凭据或本机地址时停止。自动检测无法识别所有自由文本和图片。涉及不能公开的资料时使用 `--local-only`，准备可分享副本后再发布。
+
+## 旧稿与手工验收
+
+有完整底稿时，设计改动也走统一构建。只有历史 HTML 时，对两版分别用 `style_guide.py` 另存。仅在人工确认两版同源、清单与时间线正确、已脱敏且允许公开后，运行以下命令。可先加 `--dry-run`。此入口使用已有 HTML，不会替你重建或自动清除其中的隐私。
+
+```sh
+python3 scripts/publish_pages.py --reviewed /path/to/trip.html /path/to/offline_flat.html --pages-path 20270101-example
+```
+
+用户要求撤回时，仅移除授权的公开对象和对应目录入口。历史提交与缓存可能仍保留副本。其他托管平台只按另行授权的目标处理。
 
 ## 动态天气
 
@@ -15,50 +71,3 @@ GitHub Pages 只能托管静态网页。需要联网更新时按[天气服务部
 - 不使用 `?k=` URL 参数；
 - 不把 Key 写进 HTML、JSON、提交记录、截图或聊天消息；
 - 共享页面不等于共享 Key，每台设备自行配置。
-
-## 可选 URL 的选择顺序
-
-公开 URL 不属于必选双输出。只有用户明确要求分享链接时，按以下顺序选择：
-
-1. 使用当前环境已经连接、授权且能验证结果的静态托管能力；
-2. 没有自动发布能力时，继续交付 HTML，并说明用户可手动上传；
-3. 不自动安装 CLI、SDK，不要求用户为本次行程注册新账号。
-
-| 已有条件 | 适合方式 | 说明 |
-| --- | --- | --- |
-| GitHub 已连接 | GitHub Pages | 适合长期链接和版本记录 |
-| Cloudflare 已配置 | [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) | 上传预构建文件，不要求 Git 集成 |
-| 用户希望手动拖放 | [Netlify Drop](https://docs.netlify.com/start/quickstarts/netlify-drop-quickstart/) 或 [Vercel Drop](https://vercel.com/docs/drop) | 上传含 `index.html` 的目录即可 |
-| 无任何托管能力 | 直接分享 `trip.html` | 最轻量，也更容易控制隐私 |
-
-平台只是适配器。Skill 核心始终只生成 Markdown、JSON 和单文件 HTML，不包含平台 SDK、部署脚本或账号逻辑。
-
-## 公开发布前
-
-静态托管页面通常可能公开访问。发布前向用户说明页面可能包含：
-
-- 出行城市和日期；
-- 酒店名称与位置；
-- 每日路线和返程时间；
-- 预订项目与预算。
-
-只有用户明确要求公开分享，并确认服务、可见性和目标路径后才发布。公开链接是双交付之外的附加项，发布失败不能阻止对话版攻略和 HTML 文件的交付。不要硬编码账号、仓库、项目名或域名。
-
-## 平台中立发布流程
-
-在用户已经连接所选服务且明确授权发布的前提下：
-
-1. 将 `trip.html` 作为 `index.html` 或用户指定文件名上传；
-2. 不上传 API Key、私密 JSON 或无关行程；
-3. 等待托管服务返回部署结果；
-4. 打开实际页面验证 HTTP 状态、标题和内容；
-5. 返回经过验证的 URL。
-
-不要从用户名猜项目，不要自动创建公开空间，也不要把私有行程复制到项目示例中。
-
-## 更新与撤回
-
-- 增量修改后重新校验，同时重生成对话版攻略和 HTML；
-- 用户要求同步公开页时，更新原路径，避免散落多个旧版本；
-- 如果用户要求撤回，删除公开文件或关闭对应部署，并说明缓存可能短暂存在；
-- 页面不再需要时，建议撤回含具体日期和酒店的信息。

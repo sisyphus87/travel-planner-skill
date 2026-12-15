@@ -39,10 +39,14 @@ class BuiltInGuideTests(unittest.TestCase):
     def run_build(self):
         return build(self.path,as_of="2026-08-24",manual_qa=True)
 
-    def test_three_outputs_and_rebuild(self):
+    def test_two_outputs_and_rebuild(self):
         paths = self.run_build()
-        self.assertEqual([p.name for p in paths],["trip.md","trip.html","offline_flat.html"])
-        md, page, flat = [p.read_text() for p in paths]
+        self.assertEqual([p.name for p in paths],["trip.html","offline_flat.html"])
+        self.assertFalse(self.path.with_suffix(".md").exists())
+        page, flat = [p.read_text() for p in paths]
+        exported = build(self.path,as_of="2026-08-24",manual_qa=True,markdown=True)
+        self.assertEqual(exported[-1].name, "trip.md")
+        md = exported[-1].read_text()
         for out in (md,page,flat):
             for value in ("今天的独立提示","公开原帖","https://www.xiaohongshu.com/explore/test"):
                 self.assertIn(value,out)
@@ -59,6 +63,7 @@ class BuiltInGuideTests(unittest.TestCase):
         self.save()
         for p in self.run_build():
             self.assertNotIn("今天的独立提示",p.read_text())
+        self.assertEqual(self.path.with_suffix(".md").read_text(), md)
         self.assertEqual(next(self.path.parent.glob("_history/*/trip.html")).read_text(),page)
 
     def test_pending_and_bad_data_never_replace_outputs(self):
@@ -85,7 +90,7 @@ class BuiltInGuideTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"trip_id"):
             self.run_build()
         self.path.with_suffix(".design.json").write_text('{"trip_id":"test-a","paper":"#fffafa"}')
-        for html in self.run_build()[1:]:
+        for html in self.run_build():
             self.assertIn("--cover-paper:#fffafa",html.read_text())
 
     def test_new_trip_has_no_old_fallbacks(self):

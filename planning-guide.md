@@ -32,11 +32,11 @@
 
 1. **核对决定和原件。** 按[内部复核](references/plan-checks.md)维护同名 `trip.plan.json`，只登记实际选择。对照本次需求和票面，逐段核首日去程、换乘、跨日抵达、末日返程及进站缓冲。再核票务、住宿、餐饮、撤销项和预算，检查用户禁忌与最新官方通知。
 2. **准备旅客数据。** 按[数据结构](references/trip-schema.json)写 `trip.json`，包括各日时段、坐标、交通、餐饮、选定的住宿、预订状态与截止时间、五源记录、预算、Plan B、安全提醒及复核节点。按[本次资料](references/user-playbook.md#本次资料)准备清单与逐日攻略，按[视觉设计](references/visual-design.md)准备可选的同名设计文件。私有工作文件不嵌入页面或公开分享。
-3. **一次生成。** 从 Skill 根目录运行 `python3 scripts/build_guide.py /path/to/trip.json`。它已执行选择核对、严格校验、三份渲染、数据比对和默认浏览器验收。失败先修对应问题，不跳过未决项。核对[实际成品](references/user-playbook.md#guide-qa)，区分离线验收与在线地图验证。真实行程使用当天，固定日期只用于测试样例。
-4. **同一轮交付。** 在对话中直接给出完整 `trip.md`，附交互版和静态展开版。核对概览、每日顺序、交通、餐饮、预算、预约、待核项与安全提醒，不能只发摘要或链接。仅在用户明确授权后按[发布规范](references/deployment.md)核对隐私与目标，实测链接后再分享。托管失败仍交付本地三份成品。
+3. **一次生成。** 在 Skill 根目录运行 `python3 scripts/build_guide.py /path/to/trip.json`。先核对选择、校验数据、生成并验收双版，再按[本机配置](references/deployment.md)自动发布。发布前确认底稿和插图可公开。预览或私密行程加 `--local-only`。未决项不能跳过。核对[实际成品](references/user-playbook.md#guide-qa)，区分浏览器离线验收和在线地图验证。
+4. **同一轮交付。** 给出已核验的交互页、静态展开版直链和本地静态文件，简述改动、重要提醒和待核项。没有托管时给本地双版。同步失败保留本地成品，说明仓库和网页各自状态。用户需要文字稿时才加 `--markdown`，不默认在聊天重复整篇路书。
 
 ### 只在排错时单独执行
 
 - [分阶段检查](references/iteration-rounds.md)用于定位草案问题。[校验规则](references/validation-rules.md)说明各项失败和人工复核范围。无需在正常构建前后重复整套命令。
-- 排查私有决定和输出一致性可用 `python3 scripts/check_plan.py trip.json`，已有成品时加 `--html trip.html --markdown trip.md`。单查结构与时效用 `python3 scripts/validate.py trip.json --pretty --fail-on-warn`。
+- 排查私有决定和输出一致性可用 `python3 scripts/check_plan.py trip.json`，已有成品时加 `--html trip.html`，本次另导出文字稿时可加 `--markdown trip.md`。单查结构与时效用 `python3 scripts/validate.py trip.json --pretty --fail-on-warn`。
 - 需要补酒店接驳时用 `python3 scripts/add_hotel_legs.py trip.json --output trip-with-hotel-legs.json`，对照实测结果后再纳入本次底稿。只有明确接受覆盖时才用 `--in-place`。

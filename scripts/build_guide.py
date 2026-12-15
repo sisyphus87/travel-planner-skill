@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a local Markdown, interactive and script-free guide from one itinerary."""
+"""Build two HTML guides, optionally export Markdown, and sync configured Pages."""
 from __future__ import annotations
 
 import argparse
@@ -14,17 +14,21 @@ from tempfile import TemporaryDirectory
 
 from check_plan import guard, verify_outputs
 from render_html import inject_trip_data
-from render_markdown import render_trip_markdown
+import publish_pages as pages
 from render_offline import render_offline
 from style_guide import ASSETS, trip_design
 
 SCRIPTS = Path(__file__).resolve().parent
 
 
-def render(trip, design=None):
+def render(trip, design=None, *, markdown=True):
+    """Keep the original in-memory (text, page, flat) API for custom renderers."""
     template = (ASSETS/"template.html").read_text(encoding="utf-8")
     html = inject_trip_data(template, trip, design)
-    md = render_trip_markdown(trip)
+    md = None
+    if markdown:
+        from render_markdown import render_trip_markdown
+        md = render_trip_markdown(trip)
     offline = render_offline(trip, design)
     errors = verify_outputs(trip, html, md)
     if errors:
@@ -58,7 +62,16 @@ def install(stage, outputs):
         raise
 
 
-def build(path, *, as_of=None, manual_qa=False):
+def browser_check(path, page, flat):
+    if not shutil.which("node"):
+        raise ValueError("缺 Node.js，请用 --manual-qa 生成后逐项手验")
+    result = subprocess.run(["node", SCRIPTS/"check_guide.cjs", path, page, flat])
+    if result.returncode:
+        raise ValueError("浏览器验收未通过")
+
+
+def build(path, *, as_of=None, manual_qa=False, markdown=False, local_only=False,
+          pages_path=None, dry_run=False):
     path = Path(path).absolute()
     if path.suffix != ".json" or path.name.endswith((".plan.json",".design.json")):
         raise ValueError("请指定本次行程 JSON")
@@ -87,35 +100,69 @@ def build(path, *, as_of=None, manual_qa=False):
             rules = json.loads(report.stdout)["rules"]
             raise ValueError("，".join(f'{r["id"]} {r["note"]}' for r in rules if r["status"] != "✅"))
         raise ValueError("严格校验未完成，请检查输入数据及核对日期")
-    contents = render(trip, trip_design(path, trip))
+    design_path = trip_design(path, trip)
+    md, page, offline = render(trip, design_path, markdown=markdown)
+    contents = [page, offline]
     flat = path.with_name("offline_flat.html" if path.stem == "trip" else path.stem+".offline.html")
-    outputs = [path.with_suffix(".md"), path.with_suffix(".html"), flat]
+    outputs = [path.with_suffix(".html"), flat]
+    if markdown:
+        outputs.append(path.with_suffix(".md"))
+        contents.append(md)
     with TemporaryDirectory(dir=path.parent, prefix=".guide-") as tmp:
         stage = Path(tmp)
         for dest, data in zip(outputs,contents):
             (stage/dest.name).write_text(data,encoding="utf-8")
         if not manual_qa:
-            if not shutil.which("node"):
-                raise ValueError("缺 Node.js，请用 --manual-qa 生成后逐项手验")
-            result = subprocess.run(["node", SCRIPTS/"check_guide.cjs", path,
-                                     stage/outputs[1].name, stage/flat.name])
-            if result.returncode:
-                raise ValueError("浏览器验收未通过，原成品保持不变")
+            browser_check(path, stage/outputs[0].name, stage/flat.name)
         if snapshot != [p.read_bytes() if p.exists() else None for p in inputs]:
             raise ValueError("生成中输入有变化，请重新读取行程")
         install(stage, outputs)
+    # Publishing is a distinct second phase. Keep the local pair on failure.
+    if local_only or as_of or manual_qa or not pages.eligible(path, trip):
+        print("仅本地生成，未发布。")
+        return outputs
+    try:
+        cfg = pages.settings()
+        if not cfg:
+            if pages_path or dry_run:
+                raise pages.PublicationError("本机没有启用同步的 pages.json")
+            print("未配置自动同步，已生成本地双版。")
+            return outputs
+        public = pages.redact(trip)
+        if public != trip:
+            _, page, offline = render(public, design_path, markdown=False)
+            with TemporaryDirectory(prefix="guide-public-") as tmp:
+                folder = Path(tmp)
+                for name, text in (("public.json", json.dumps(public)), ("index.html", page),
+                                   ("offline_flat.html", offline)):
+                    (folder/name).write_text(text, encoding="utf-8")
+                browser_check(folder/"public.json", folder/"index.html", folder/"offline_flat.html")
+        if snapshot != [p.read_bytes() if p.exists() else None for p in inputs]:
+            raise pages.PublicationError("发布前输入已变动，请重新生成")
+        pages.publish(cfg, page, offline, pages_path, dry_run)
+    except pages.PublicationError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise pages.PublicationError("发布配置、公开数据或验收异常，未确认上线") from exc
     return outputs
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("trip", type=Path)
+    ap.add_argument("path", type=Path)
     ap.add_argument("--as-of", help="仅供历史案例测试，真实行程使用当天")
     ap.add_argument("--manual-qa", action="store_true", help="缺浏览器依赖时改由 Agent 逐项手验")
+    ap.add_argument("--markdown", action="store_true", help="另存本地 Markdown，不上传")
+    ap.add_argument("--pages-path", help="首次指定目录或接管旧页，例如 YYYYMMDD-city")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--local-only", action="store_true", help="仅本地生成，不读取发布配置")
+    mode.add_argument("--dry-run", action="store_true", help="只读预览 Pages 变更，不推送")
     args = ap.parse_args()
     try:
-        for p in build(args.trip, as_of=args.as_of, manual_qa=args.manual_qa):
+        for p in build(**vars(args)):
             print(p)
+    except pages.PublicationError as exc:
+        ap.exit(3, f"双版已保存在 {args.path.absolute().parent}，未确认发布完成。{exc}\n")
     except (ValueError, OSError, TypeError, KeyError, AttributeError) as exc:
         ap.error(str(exc))
     if args.manual_qa:
