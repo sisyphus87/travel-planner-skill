@@ -23,6 +23,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+if __package__:
+    from .ota_prompts import KINDS, query_text
+else:
+    from ota_prompts import KINDS, query_text
+
 HOME = Path.home()
 CONFIG = HOME / ".travel-planner" / "config"
 RUNTIME = HOME / ".local/share/travel-planner/ota"
@@ -36,7 +41,6 @@ LINKS = dict(amap="https://console.amap.com/dev/key/app",
              ctrip="https://www.ctrip.com/wendao/openclaw",
              meituan="https://developer.meituan.com/zh/v2/dev/token",
              tongcheng="https://skillhub.cn/skills/org-wg0g2001/chengxin-tc")
-KINDS = dict(hotel="酒店", flight="航班", train="火车", ticket="景点门票")
 TRANSPORT = ("fliggy", "tongcheng", "ctrip")
 PROVIDERS = {
     "flight": TRANSPORT, "train": TRANSPORT,
@@ -118,19 +122,6 @@ def install():
 
 def fly_ready():
     return bool(shutil.which("node") and FLY.is_file() and hashlib.sha256(FLY.read_bytes()).hexdigest() == DIGEST)
-
-
-def query_text(q):
-    kind, city, date = q["kind"], q["city"], q["date"]
-    if kind == "hotel":
-        text = f"{city} {q['name']}，{date}入住，{q['checkout']}离店，{q['rooms']}间，{q['adults']}成人。请列具体房型、床型、早餐、退改、含税总价及预订链接。"
-    elif kind == "ticket":
-        text = f"{city} {q['name']} {date}成人门票，票种、开放时间、可售状态、价格和预约入口。"
-    else:
-        text = f"{date} {q['origin']}到{city}的{KINDS[kind]}，请列班次、出发到达站点和时刻、席别或舱位、每人价格与余票。"
-    if q.get("bed"):
-        text += {"king": "大床房。", "twin": "双床房。", "multi": "多床房。"}[q["bed"]]
-    return text + q.get("extra", "")
 
 
 def fly_args(q):

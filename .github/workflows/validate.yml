@@ -18,11 +18,18 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Compile scripts
         run: python -m py_compile scripts/*.py
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+      - name: Test weather client and service offline
+        run: node --test tests/weather.test.cjs
 
       - name: Validate example strictly
         run: python scripts/validate.py examples/chengdu-2026-09-18.json --pretty --fail-on-warn --as-of 2026-08-24

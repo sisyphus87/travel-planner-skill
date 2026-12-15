@@ -23,14 +23,14 @@ import json
 import math
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 
 if __package__:
-    from .check_plan import check_journeys, minutes
+    from .check_plan import check_journeys, minutes, weather_id
 else:
-    from check_plan import check_journeys, minutes
+    from check_plan import check_journeys, minutes, weather_id
 
 
 # ===== 字段兼容（POI 坐标可能叫 location / [lng,lat] / lng+lat） =====
@@ -333,6 +333,12 @@ def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
             center_ok = False
         if not center_ok:
             errors.append(f"{label}.center 缺有效经纬度")
+
+        if trip.get("weather_endpoint") or "weather_points" in day:
+            try:
+                weather_id(day)
+            except (ValueError, KeyError):
+                errors.append(f"{label} 天气点需要名称、有效经纬度和可选的六位区划码")
 
         pois = day.get("pois")
         if not isinstance(pois, list) or not pois:
@@ -644,7 +650,9 @@ def check_v6(day: dict[str, Any]) -> dict[str, Any]:
         return {"id": "V6", "rule": "户外天气敏感", "status": "✅", "note": "无 POI"}
 
     weather = (day.get("weather") or "").lower()
-    bad_weather = any(k in weather for k in ("雨", "雪", "雷", "storm", "rain", "snow"))
+    risk_text = re.sub(r"(?:无|没有|暂无|不会有)(?:明显)?(?:降雨雪|降雨|降雪|降水|雨雪|雨|雪|雷电|预警)|no (?:rain|snow)", "", weather)
+    bad_weather = bool(re.search(r"雨|雪|雷|冰|霜冻|大风|强风|阵风|高温|酷热|雾|沙尘|台风|暴风|寒潮|预警|storm|rain|snow|fog", risk_text))
+    uncertain = not weather.strip() or re.search(r"待核|未知|未核|无数据|暂无数据|未更新|未进入|超出|不可用|失败", weather)
 
     outdoor_pois = [
         p for p in pois
@@ -670,8 +678,10 @@ def check_v6(day: dict[str, Any]) -> dict[str, Any]:
             "note": "存在天气敏感 POI，但 day.plan_b 缺 trigger / alternative / impact 决策",
         }
 
+    if uncertain and not bad_weather:
+        return {"id": "V6", "rule": "户外天气敏感", "status": "✅", "note": "仅核对了备选安排，天气与预警仍须行前复核"}
     if not bad_weather:
-        return {"id": "V6", "rule": "户外天气敏感", "status": "✅", "note": f"天气好（{day.get('weather')}），{len(outdoor_pois)} 个敏感 POI 已配结构化 Plan B"}
+        return {"id": "V6", "rule": "户外天气敏感", "status": "✅", "note": f"天气记录（{day.get('weather')}），{len(outdoor_pois)} 个敏感 POI 已配结构化 Plan B"}
 
     missing = [p.get("name", "?") for p in outdoor_pois if not p.get("indoor_backup")]
     if missing:
@@ -1141,7 +1151,11 @@ V12_STATUSES = {"verified", "due", "unknown"}
 
 def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]:
     """检查易变事实是否有核对时间、下一次复核时间与可追溯来源。"""
-    today = as_of or date.today()
+    cn = timezone(timedelta(hours=8))
+    now = (as_of if isinstance(as_of, datetime) else
+           datetime.combine(as_of, datetime.max.time(), tzinfo=cn) if as_of else datetime.now(cn))
+    now = now.astimezone(cn) if now.tzinfo else now.replace(tzinfo=cn)
+    today = now.date()
     errors: list[str] = []
     warnings: list[str] = []
     rechecks = trip.get("rechecks")
@@ -1155,6 +1169,7 @@ def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]
         }
 
     categories: set[str] = set()
+    weather_checks = []
     parsed: list[tuple[str, date | None, date | None, str]] = []
     for index, item in enumerate(rechecks):
         label = f"rechecks[{index}]"
@@ -1164,7 +1179,15 @@ def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]
         title = str(item.get("item") or "").strip()
         category = str(item.get("category") or "").strip()
         status_value = str(item.get("status") or "").strip()
-        checked_at = _as_date(item.get("checked_at"))
+        raw_time = str(item.get("checked_at") or "").strip()
+        try:
+            instant = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+        except ValueError:
+            instant = None
+        checked_at = (instant.astimezone(cn).date() if instant and instant.tzinfo else
+                      instant.date() if instant else None)
+        if category == "weather":
+            weather_checks.append(instant)
         recheck_at = _as_date(item.get("recheck_at"))
         if not title:
             errors.append(f"{label}.item 不能为空")
@@ -1202,7 +1225,8 @@ def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]
         for day_item in trip.get("days") or [] if isinstance(day_item, dict)
         for poi in day_item.get("pois") or []
     )
-    if has_weather_risk:
+    if has_weather_risk or trip.get("weather_endpoint") or any(isinstance(d, dict) and d.get("weather_points") for d in trip.get("days", [])):
+        has_weather_risk = True
         required.add("weather")
     if trip.get("safety_notes"):
         required.add("safety")
@@ -1220,12 +1244,9 @@ def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]
                 if category in recent_categories and checked_at and checked_at < today - timedelta(days=7):
                     warnings.append(f"{title} 距出发不足 7 天，但最近核对为 {checked_at.isoformat()}")
         if days_until <= 1 and has_weather_risk:
-            weather_records = [row for row in parsed if row[0] == "weather"]
-            if not weather_records or any(
-                checked_at is None or checked_at < today - timedelta(days=1)
-                for _, checked_at, _, _ in weather_records
-            ):
-                warnings.append("距出发不足 1 天，天气/预警需要在 24 小时内重新核对")
+            if any(not instant or not instant.tzinfo or not timedelta(0) <= now - instant <= timedelta(hours=24)
+                   for instant in weather_checks):
+                warnings.append("临行或途中须在过去 24 小时内核对天气与预警，checked_at 需带时区")
 
     if errors:
         return {
@@ -1273,7 +1294,7 @@ def main() -> int:
     p.add_argument("--as-of", help="按 YYYY-MM-DD 计算 V12 到期状态；默认使用今天")
     args = p.parse_args()
 
-    as_of = _as_date(args.as_of) if args.as_of else date.today()
+    as_of = _as_date(args.as_of) if args.as_of else None
     if args.as_of and not as_of:
         p.error("--as-of 必须为 YYYY-MM-DD")
 

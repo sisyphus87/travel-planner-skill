@@ -4,6 +4,10 @@
 
 按[个人交付规范](user-playbook.md)运行 `python3 scripts/build_guide.py /path/to/trip.json`。同源交付完整对话版、可交互的 `trip.html` 与无脚本的 `offline_flat.html`。在浏览器核对日期、路线、预算、清单、每日攻略和备用方案。地图未配置时文字行程和导航链接仍可用。不要把整个行程目录、归档、私有计划或带有个人凭据的文件发布出去。
 
+## 动态天气
+
+GitHub Pages 只能托管静态网页。需要联网更新时按[天气服务部署](weather.md#github-pages-上的动态天气)配置已授权的独立 HTTPS 服务和 weather_endpoint。发布前核对清单、域名、凭据隔离、API 权益、来源标注及失效回退，禁止把本地地址或服务凭据发布出去。
+
 ## 地图 Key
 
 - Key 只能由浏览者在页面的 Key 输入框填写；

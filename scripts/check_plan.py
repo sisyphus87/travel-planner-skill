@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import parse_qsl, urlsplit
 
 
 PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_reviews",
@@ -15,14 +18,63 @@ PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_r
            "pending_decisions", "retired_names", "stay_choices", "route_options"}
 
 
+# ECMAScript String.trim, including BOM, for an identical Python/Node manifest digest.
+JS_SPACE = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+
+
+def weather_id(day):
+    """Match weather.cjs manifest without publishing its points or requiring Node at render time."""
+    points = day.get("weather_points")
+    if points is None:
+        points = [{"label": day.get("region"), "center": day.get("center"), "adcode": day.get("adcode")}]
+    if not isinstance(points, list) or not 1 <= len(points) <= 4:
+        raise ValueError("每个天气查询日需要 1–4 个代表点")
+    rows = []
+    for point in points:
+        if not isinstance(point, dict):
+            raise ValueError("天气代表点应包含地名和坐标")
+        label = point.get("label")
+        center = point.get("center")
+        code = point.get("adcode")
+        if isinstance(label, str):
+            label = label.strip(JS_SPACE)[:60].rstrip(JS_SPACE)
+        if (not isinstance(label, str) or not label or
+                not isinstance(center, list) or len(center) != 2 or
+                not all(type(v) in (int, float) for v in center) or
+                not (73 <= center[0] <= 136 and 3 <= center[1] <= 54) or
+                (code is not None and not re.fullmatch("[0-9]{6}", str(code)))):
+            raise ValueError("请核对天气代表点的名称、经纬度和六位高德区划码")
+        # ECMAScript toFixed uses the binary value and rounds exact ties away from zero.
+        coords = [str(Decimal.from_float(float(v)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                  for v in center]
+        rows.append([label, *coords, str(code or "")])
+    raw = json.dumps([day["day"], day["date"], rows], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def page_data(trip):
-    """Deletion history is for the planner only, including in page source."""
-    return {k:v for k,v in trip.items() if k != "deleted"}
+    """Only the public itinerary and the expected daily forecast identifiers belong in HTML."""
+    data = {k: v for k, v in trip.items() if k != "deleted"}
+    if "days" in data:
+        data["days"] = []
+        for day in trip["days"]:
+            public = {k: v for k, v in day.items() if k not in {"weather_points", "weather_id"}}
+            if trip.get("weather_endpoint"):
+                public["weather_id"] = weather_id(day)
+            data["days"].append(public)
+    return data
 
 
 def public_only(value):
     """Reject private planning data before the whole trip is embedded in HTML."""
     if isinstance(value, dict):
+        if "weather_endpoint" in value and not re.fullmatch(
+                r"(?:https://[a-z0-9.-]+|http://127[.]0[.]0[.]1:[0-9]{1,5})/weather",
+                str(value["weather_endpoint"])):
+            raise ValueError("天气接口仅允许公开 HTTPS 地址加 /weather，本机测试可用回环端口，不含密钥、查询串或片段")
+        if any(str(k).lower() in {"qweather", "amap_mcp_key", "amap_web_key", "weather_key", "api_key",
+                                  "private_key", "jwt", "authorization", "qweather_key", "qweather_token"} for k in value):
+            raise ValueError("行程不可含天气或地图凭据")
         if PRIVATE.intersection(value) or value.get("kind") == "private_plan":
             raise ValueError("发现内部工作资料，请移到独立的 *.plan.json")
         for child in value.values():
@@ -30,6 +82,18 @@ def public_only(value):
     elif isinstance(value, list):
         for child in value:
             public_only(child)
+    elif isinstance(value, str):
+        for link in re.findall(r"https?://[^\s<>\"']+", value, re.I):
+            try:
+                parsed = urlsplit(link)
+            except ValueError:
+                raise ValueError("链接地址格式异常，请核对后使用公开地址") from None
+            sensitive = {"key", "api_key", "apikey", "access_token", "token", "jwt",
+                         "authorization", "xsec_token", "signature", "sign"}
+            if parsed.username is not None or any(
+                    k.lower() in sensitive for field in (parsed.query, parsed.fragment)
+                    for k, _ in parse_qsl(field, keep_blank_values=True)):
+                raise ValueError("链接包含身份信息、密钥或签名，请换用不含凭据的公开地址")
 
 
 def minutes(value):

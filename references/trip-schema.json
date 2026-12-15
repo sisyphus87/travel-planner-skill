@@ -26,6 +26,7 @@
       "type": "array",
       "items": {"type": "string", "minLength": 1}
     },
+    "weather_endpoint": {"type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127[.]0[.]0[.]1:[0-9]{1,5})/weather$"},
     "weather_plan": {"type": "string"},
     "hotel": {
       "type": "object",
@@ -206,6 +207,17 @@
         "checklist": {"$ref": "#/$defs/textList"},
         "guide": {"$ref": "#/$defs/guide"},
         "weather": {"type": "string"},
+        "weather_points": {
+          "type": "array", "minItems": 1, "maxItems": 4,
+          "items": {
+            "type": "object", "required": ["label", "center"], "additionalProperties": false,
+            "properties": {
+              "label": {"type": "string", "minLength": 1},
+              "center": {"$ref": "#/$defs/coordinates"},
+              "adcode": {"type": "string", "pattern": "^[0-9]{6}$"}
+            }
+          }
+        },
         "weather_decision": {"type": "string"},
         "center": {"$ref": "#/$defs/coordinates"},
         "pois": {

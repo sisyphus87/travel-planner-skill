@@ -4,7 +4,38 @@
 
 **一次定稿，三种读法。** 在聊天里看完整攻略，出门用手机交互版勾选待办、打开导航，发给同行人时可以选无需 JavaScript 的静态展开版。
 
-[试着这样聊](#试着这样聊) · [酒店比价](#酒店怎么选) · [交通与吃饭](#交通与吃饭) · [行程调整](#定稿与改行程) · [生成路书](#生成路书) · [安装与配置](#安装与配置)
+[核心能力](#核心能力) · [检索平台一览](#检索平台一览) · [试着这样聊](#试着这样聊) · [酒店比价](#酒店怎么选) · [交通与吃饭](#交通与吃饭) · [行程调整](#定稿与改行程) · [生成路书](#生成路书) · [安装与配置](#安装与配置) · [模块与提示词](#模块与提示词维护)
+
+## 核心能力
+
+| 你现在需要什么 | 这轮能拿到什么 | 具体规则 |
+| --- | --- | --- |
+| 时间有限，路线只能二选一 | 比较看点、转场和体力成本，选好方向再排日程 | [路线取舍](planning-guide.md#choices) |
+| 选住区、挑酒店 | 按每日首末站比较通勤，列分店、可比总价和住客负评，等你选定 | [选店](references/hotel-planning.md) |
+| 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
+| 找顺路餐厅 | 按用餐时间、分店距离和实访反馈选主店与备选 | [餐饮](references/meal-recommendations.md) |
+| 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
+| 定稿或只改外观 | 定稿交付三份同源攻略。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
+
+## 检索平台一览
+
+下表列出默认分工，方便判断每项结论从哪里来。**脚本查询**走本地工具，**网页核验**由 Agent 打开原页面，可能需要单独登录。只报告本次成功查到的内容。
+
+| 检索功能 | 默认 OTA 或平台 | 查询方式与核实范围 |
+| --- | --- | --- |
+| 酒店房价和可订房型 | 先查同程程心，再并行查飞猪、美团酒旅、携程问道 | [`search hotel`](references/domestic-ota.md#查询) 先查候选。飞猪的房间数、入住人数、早餐、退改和税费需到分店页面补核。只比较已核实的同条件含税实付 |
+| 酒店住客评价 | 携程、同程、飞猪、美团等可访问的分店点评页 | [逐店读中差评和追评](references/hotel-planning.md)，查价接口不提供已核实的评价正文。看不到正文标「负评未核实」 |
+| 火车票 | 飞猪、同程程心、携程问道 | [`search train`](references/domestic-ota.md#查询) 查车次、席别、余票和价格。售票窗口、改签与停运回铁路 12306 核实 |
+| 机票 | 飞猪、同程程心、携程问道 | [`search flight`](references/domestic-ota.md#查询) 查航班、舱位和价格。行李、退改与航变回航司核实 |
+| 景区门票 | 飞猪、同程程心、携程问道、美团酒旅 | [`search ticket`](references/domestic-ota.md#查询) 分清门票、讲解、联票和跟团。开放日、预约、放票及优惠回景区或场馆官方渠道核实 |
+| 目的地、玩法与避坑 | 小红书点点 AI、独立原帖及评论，景区和文旅部门公告 | [点点初筛，再读原帖](references/xhs-research.md)，核对季节、排队和施工。临时关闭与管制以官方通知为准 |
+| 住区、景点定位与市内交通 | 高德地图、当地公交和地铁运营方 | [高德 MCP 或官方 REST](references/amap-mcp-usage.md) 查具体入口、坐标和分段耗时。首末班及临时变化查运营方 |
+| 景区专线、县际班车和拼车 | 小红书点点 AI、原帖与评论、高德、车站或运营方 | [接驳核查](references/xhs-research.md#交通分工) 区分方向和上车点，核对班次与末班。拼车经验只作线索 |
+| 餐厅、特色菜和排队 | 小红书、美团攻略、高德地图、餐厅公开菜单 | [按分店筛选](references/meal-recommendations.md)，查实访评价、人均、营业时间和绕路成本。美团酒旅授权不含餐饮实查 |
+| 点评榜单或店级信号 | 大众点评 | [按需补充](references/dianping-research.md)，仅在用户明确要求且已有合规访问能力时使用 |
+| 天气、降水与预警 | 和风天气、高德天气、中央及当地气象台 | [天气脚本](references/weather.md) 用和风查点位预报和预警，用高德对照区县天气。预警缺失或信息冲突时另查官方发布，山路封闭和索道运行查景区 |
+
+OTA 脚本只查商品与班次，不下单。用户指定渠道时只查相应可用平台。单家限额、授权过期或无结果时，保留已查结果并继续其余适用平台和日期。所有渠道都缺证据时标记待核，不能据此判定售罄。详见[授权与返回状态](references/domestic-ota.md)。
 
 ## 试着这样聊
 
@@ -27,7 +58,7 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 | 你关心的事 | Agent 怎么查 |
 | --- | --- |
 | 住市中心，还是住车站旁？ | 用高德比较到首站、从末站回酒店和往返车站的耗时。换酒店还要算上退房、寄存和搬行李的时间。 |
-| 同一家店，哪边订划算？ | 先查同程程心，再比飞猪、美团酒旅和携程问道。单家限额时继续其他渠道。对齐分店、日期、人数、间数、房型、床型、早餐和退改条件，再比含税总价。起价、参考价和脱敏价单列。 |
+| 同一家店，哪边订划算？ | 先查[适用平台](#检索平台一览)，对齐分店、日期、人数、间数、房型、床型、早餐和退改条件，再比含税总价。起价、参考价和脱敏价单列。 |
 | 高分酒店会不会很吵？ | 打开具体分店的住客点评，优先读近期中差评和追评。区分个别抱怨、多位住客反复提到的问题，以及整改后的反馈。 |
 
 例如，临街房反复有人提到夜市噪声，背街房却没出现同类反馈，选房时就值得单独确认朝向。若平台只显示差评数量，清单会注明「负评未核实」。查价授权和查看点评可能需要分别登录。
@@ -110,6 +141,8 @@ python3 scripts/ota.py set-key amap
 
 按[平台授权说明](references/domestic-ota.md)逐个配置所需渠道。飞猪另需 Node.js 18+ 和 FlyAI。高德 Web 服务和旅行平台的凭据保存在本机 `~/.travel-planner/config`，请在终端输入密钥。网页内的高德地图另用 JS 密钥。`status` 只检查本地配置，授权是否有效要以实际查询为准。
 
+天气查询另需 Node.js 20+、和风天气签名配置和高德 Web 服务凭据，详见[天气配置与预报范围](references/weather.md)。仅生成攻略无需安装天气服务。
+
 ### 3. 在 Mac 上启用共享小红书服务
 
 **Intel Mac 新装或从旧版迁移**，在本机终端执行以下命令。需要本机 Google Chrome、Git 和 Go。第一步在终端隐藏输入查询账号的小红书号，仅保存在本机。第二步在独立窗口登录，完成后在该窗口按 ⌘Q 退出并自动核对。已经绑定并登录的设备只需预检。
@@ -125,6 +158,23 @@ python3 scripts/xhs.py preflight
 预检列出 `ask_diandian` 时可直接调用点点。提问可能留在小红书对话历史里，只发送公开的旅行需求。
 
 > **实查要求**　讨论路线偏好可以先开始。完整攻略需要高德与小红书都能正常查询。任一不可用时，Agent 会暂停并说明缺项。单个旅行平台缺少授权时，其他可用渠道仍可继续查询。
+
+## 模块与提示词维护
+
+宿主读取 [SKILL.md](SKILL.md) 决定本轮做什么。完整行程才需要串联[规划步骤](planning-guide.md)。调整行为时，从下表对应位置改起。查询模板只接收本次允许外发的条件。不要把内部规则、私人选择、订单或凭据填入查询文本。
+
+| 要调什么 | 主要修改位置 | 怎么验证 |
+| --- | --- | --- |
+| 触发范围、单项任务和停止条件 | [Skill 入口](SKILL.md) 决定任务分流。[启动文案](agents/openai.yaml)只供客户端展示和发起会话 | 试问“只查票价”和“住宿再便宜点”，两者都不应直接定稿 |
+| 选路线、排日程、等用户确认 | [规划顺序](planning-guide.md)负责阶段衔接。[分日编排](references/planning.md)、[酒店](references/hotel-planning.md)、[选餐](references/meal-recommendations.md)各管具体取舍 | [选择和复核测试](tests/test_plan.py) · [跨城行程测试](tests/test_journeys.py) |
+| 查价时问什么、哪些平台参与 | [OTA 查询话术](scripts/ota_prompts.py)只拼公开问题。[查询规则](references/domestic-ota.md)解释适用渠道和返回值，[接口实现](scripts/ota.py)负责请求和解析 | [话术测试](tests/test_query_prompts.py) · [平台测试](tests/test_ota.py) |
+| 点点初筛和实访核查 | [点点模板](scripts/xhs_prompts.py)按餐饮、接驳、区域组织问题。[原帖核验](references/xhs-research.md)决定哪些证据可用 | [共享服务与提问测试](tests/test_xhs_shared.py) |
+| 信息可靠性与天气 | [来源规范](references/data-sources.md)处理证据冲突。[天气规则](references/weather.md)与[查询脚本](scripts/weather.cjs)处理预报期和预警 | [天气测试](tests/weather.test.cjs) · [时效校验](tests/test_weather.py) |
+| 定稿数据、版式与发布 | [字段](references/trip-schema.json) · [私有选择](references/plan-checks.md) · [构建](scripts/build_guide.py) · [浏览器验收](scripts/check_guide.cjs) · [授权分享](references/deployment.md) | [内置样例](examples/README.md)生成三份成品，逐日核对并目检 |
+
+**回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
+
+**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。天气查询另跑 `node --test tests/weather.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
 
 ## 许可
 

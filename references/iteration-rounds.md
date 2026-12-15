@@ -47,12 +47,4 @@
 
 ## 全量收口
 
-无论分轮结果如何，交付前都运行：
-
-```bash
-python scripts/validate.py trip.json --pretty --fail-on-warn
-```
-
-增量修改时可以先跑受影响的轮次，但最终仍需全量收口。
-
-同时检查 `source_coverage` 是否包含官方、高德、OTA、小红书和美团五项，以及未使用项是否如实说明原因。
+草案允许只跑[相关轮次](validation-rules.md#运行)。交付前由[统一构建](user-playbook.md#定稿命令)执行全量严格校验，不必先手动跑一遍。人工核对[五类来源](data-sources.md#分阶段协作)的实际使用情况和缺口。
