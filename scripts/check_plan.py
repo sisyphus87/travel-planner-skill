@@ -71,6 +71,16 @@ def page_data(trip):
     return data
 
 
+_WEATHER_FIELDS = {
+    "qweatherapikey", "qweatherwebkey", "qweatherkey", "qweatherhost", "xqwapikey", "weatherapikey",
+    "weatherwebkey", "apikey", "qwapikey", "qweathercredentials", "qweathertoken", "weatherkey",
+}
+
+
+def _weather_field(name):
+    return re.sub(r"[-_\s]", "", str(name).lower()) in _WEATHER_FIELDS
+
+
 def public_only(value):
     """Reject private planning data before the whole trip is embedded in HTML."""
     if isinstance(value, dict):
@@ -78,8 +88,9 @@ def public_only(value):
                 r"(?:https://[a-z0-9.-]+|http://127[.]0[.]0[.]1:[0-9]{1,5})/weather",
                 str(value["weather_endpoint"])):
             raise ValueError("天气接口仅允许公开 HTTPS 地址加 /weather，本机测试可用回环端口，不含密钥、查询串或片段")
-        if any(str(k).lower() in {"qweather", "amap_mcp_key", "amap_web_key", "weather_key", "api_key",
-                                  "private_key", "jwt", "authorization", "qweather_key", "qweather_token"} for k in value):
+        if any(_weather_field(k) for k in value):
+            raise ValueError("和风网页凭据只在受信任的托管页面输入")
+        if any(str(k).lower() in {"qweather", "amap_mcp_key", "amap_web_key", "private_key", "jwt", "authorization"} for k in value):
             raise ValueError("行程不可含天气或地图凭据")
         if any(str(k).lower().replace("_", "") in {
                 "memberno", "entno", "priceuniqueflag", "priceidentity", "rentermobile",
@@ -94,15 +105,17 @@ def public_only(value):
         for child in value:
             public_only(child)
     elif isinstance(value, str):
+        if re.search(r"(?i)\bX-QW-Api-Key\s*[:=]\s*\S+", value):
+            raise ValueError("行程不可含和风认证请求头")
         for link in re.findall(r"https?://[^\s<>\"']+", value, re.I):
             try:
                 parsed = urlsplit(link)
             except ValueError:
                 raise ValueError("链接地址格式异常，请核对后使用公开地址") from None
-            sensitive = {"key", "api_key", "apikey", "access_token", "token", "jwt",
+            sensitive = {"key", "access_token", "token", "jwt",
                          "authorization", "xsec_token", "signature", "sign"}
             if parsed.username is not None or any(
-                    k.lower() in sensitive for field in (parsed.query, parsed.fragment)
+                    k.lower() in sensitive or _weather_field(k) for field in (parsed.query, parsed.fragment)
                     for k, _ in parse_qsl(field, keep_blank_values=True)):
                 raise ValueError("链接包含身份信息、密钥或签名，请换用不含凭据的公开地址")
 

@@ -8,12 +8,9 @@ const http = require('node:http')
 const https = require('node:https')
 const zlib = require('node:zlib')
 const HOME = path.join(require('node:os').homedir(), '.travel-planner')
-const chinaDate = ms => new Date(ms + 8*3600000).toISOString().slice(0,10)
 const json = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 const validDate = s => /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) &&
   new Date(s).toISOString().slice(0,10) === s
-const hasText = value => typeof value === 'string' && value.trim().length > 0
-const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex')
 function manifest(trip) {
   if (!Array.isArray(trip.days) || !trip.days.length || trip.days.length > 100) throw Error('请检查行程天数')
@@ -110,15 +107,8 @@ function transfer(url,token) {
   })
 }
 async function qweather(mode,point) {
-  const [x,y]=point.center.map(n=>n.toFixed(2))
   const {host,token}=qauth()
-  const base='https://'+host
-  const route={daily:'weather/v1/daily',hourly:'weather/v1/hourly',now:'weather/v1/current',
-               alert:'weatheralert/v1/current'}[mode]
-  const url=mode==='rain' ? '/v7/minutely/5m?location='+x+','+y+'&lang=zh' :
-    '/'+route+'/'+y+'/'+x+'?localTime=true&lang=zh'+
-    (mode==='daily'?'&days=10':mode==='hourly'?'&hours=48':'')
-  const d=await request(base+url,token)
+  const d=await request('https://'+host+qpath(mode,point),token)
   if (d.error || (mode==='rain' && String(d.code)!=='200')) throw Error('和风不可用')
   return d
 }
@@ -138,6 +128,18 @@ async function amap(mode,id) {
   if (!record || String(record.adcode)!==String(id)) throw Error('区划不符')
   return record
 }
+// WEATHER_SHARED_START
+const chinaDate = ms => new Date(ms + 8*3600000).toISOString().slice(0,10)
+const hasText = value => typeof value === 'string' && value.trim().length > 0
+const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN
+function qpath(mode,point) {
+  const [x,y]=point.center.map(n=>n.toFixed(2))
+  const route={daily:'weather/v1/daily',hourly:'weather/v1/hourly',now:'weather/v1/current',
+               alert:'weatheralert/v1/current'}[mode]
+  return mode==='rain' ? '/v7/minutely/5m?location='+x+','+y+'&lang=zh' :
+    '/'+route+'/'+y+'/'+x+'?localTime=true&lang=zh'+
+    (mode==='daily'?'&days=10':mode==='hourly'?'&hours=48':'')
+}
 const minutes={alert:5,now:10,rain:10,hourly:30,daily:120,base:60,all:180,area:1440}
 const temp = value => Number.isFinite(value?.value) ? Math.round(value.value) : null
 const amapTemp = value => Number.isFinite(value) || (hasText(value) && Number.isFinite(Number(value)))
@@ -154,7 +156,7 @@ const validResponse = {
   base:data=>hasText(data?.weather) && amapTemp(data.temperature) && Number.isFinite(timestamp(amapTime(data.reporttime))),
   area:data=>typeof data==='string' && /^\d{6}$/.test(data),
 }
-function client(q=qweather,a=amap,clock=Date.now) {
+function weatherClient(q,a,clock=Date.now) {
   // Fixed manifest bounds cache growth. Collapse concurrent requests and cache errors briefly.
   const cache=new Map()
   function get(mode,key,call) {
@@ -252,6 +254,10 @@ function normalizeAlerts(w,ms) {
       status:start>ms?'upcoming':'active'})
   }
   return {alerts:alerts.length?alerts:null,alertsIncomplete}
+}
+// WEATHER_SHARED_END
+function client(q=qweather,a=amap,clock=Date.now) {
+  return weatherClient(q,a,clock)
 }
 function server(data,origin,query=client()) {
   if (!/^(https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d+)$/.test(origin) || new URL(origin).origin!==origin)

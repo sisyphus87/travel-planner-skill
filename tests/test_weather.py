@@ -26,10 +26,28 @@ class WeatherTests(unittest.TestCase):
         public_only({"source_ref": "https://example.org/forecast?city=demo"})
         for url in ("https://example.org/?key=fixture", "https://example.org/?%74oken=fixture",
                     "https://example.org/#access_token=fixture", "https://user:fixture@example.org/",
+                    "https://example.org/?qweatherKey=fixture", "https://example.org/#X-QW-Api-Key=fixture",
+                    "https://example.org/?QWeather%5FAPI%5FKey=fixture",
                     "https://[bad.example.org/?signature=fixture"):
             with self.subTest(url=url), self.assertRaises(ValueError) as caught:
                 public_only({"source_ref": "来源 " + url})
             self.assertNotIn("fixture", str(caught.exception))
+
+    def test_hosted_qweather_transport_and_no_public_credentials(self):
+        with self.assertRaises(ValueError):
+            public_only({"note": "X-QW-Api-Key: sample"})
+        for name in ("QWEATHER_API_KEY", "qweatherWebKey", "X-QW-Api-Key", "weatherApiKey", "qweather_host"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                public_only({"days": [{name: "fixture"}]})
+        trip = json.loads((ROOT / "examples/chengdu-2026-09-18.json").read_text(encoding="utf-8"))
+        template = (ROOT / "assets/template.html").read_text(encoding="utf-8")
+        web = inject_trip_data(template, trip)
+        self.assertIn("X-QW-Api-Key", web)
+        self.assertIn("function weatherClient(", web)
+        for private in ("privateRead(", "qauth(", "process.env", "ed25519-private", "WEATHER_SHARED", "open-meteo.com"):
+            self.assertNotIn(private, web)
+        trip["weather_endpoint"] = "https://weather.example.org/weather"
+        self.assertNotIn("X-QW-Api-Key", inject_trip_data(template, trip))
 
     def test_render_omits_weather_query_points(self):
         trip = json.loads((ROOT / "examples/chengdu-2026-09-18.json").read_text(encoding="utf-8"))

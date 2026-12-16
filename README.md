@@ -149,7 +149,7 @@ python3 scripts/ota.py set-key amap
 
 按[平台授权说明](references/domestic-ota.md)逐个配置所需渠道。飞猪另需 Node.js 18+ 和 FlyAI。高德 Web 服务和旅行平台的凭据保存在本机 `~/.travel-planner/config`，请在终端输入密钥。网页内的高德地图另用 JS 密钥。`status` 只检查本地配置，授权是否有效要以实际查询为准。
 
-天气查询另需 Node.js 20+、和风天气签名配置和高德 Web 服务凭据，详见[天气配置与预报范围](references/weather.md)。仅生成攻略无需安装天气服务。
+HTTPS 托管攻略默认在「和风天气设置」输入 API Host 和网站专用 API Key，支持和风控制台的「不限制」和「网站」两种应用限制设置。凭据不随网页发布。已有天气代理时可继续用 weather_endpoint。本机复核使用 Node.js 20+、和风 JWT 和高德 Web 服务凭据，详见[天气配置与预报范围](references/weather.md)。
 
 ### 3. 在 Mac 上启用共享小红书服务
 
@@ -193,7 +193,7 @@ python3 scripts/preflight.py --only ota --kinds train
 
 **回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
 
-**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。天气查询另跑 `node --test tests/weather.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
+**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。天气查询和托管页模拟测试另跑 `node --test tests/weather.test.cjs tests/weather-web.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
 
 ## 许可
 

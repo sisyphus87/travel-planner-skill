@@ -1276,6 +1276,18 @@
     .wx-top b,.wx-place strong { color:var(--accent); font-size:17px; }
     .wx-top button { grid-area:1/2/3/3; margin-left:auto; border:1px solid var(--line-strong); background:var(--bg-elevated); color:var(--accent); padding:8px 14px; border-radius:16px; font:inherit; cursor:pointer; }
     .wx-top button:disabled { opacity:.65; }
+    .wx-web label { display:block; margin:6px 0; }
+    .wx-web input,.wx-web select,.wx-web details button { box-sizing:border-box; width:100%; min-width:0; padding:8px; border-radius:9px; border:1px solid var(--line-strong); color:inherit; background:var(--bg-elevated); font:inherit; font-size:16px; }
+    .wx-web select { margin:8px 0; text-overflow:ellipsis; }
+    .wx-web details button { color:var(--accent); width:auto; cursor:pointer; margin:6px 8px 4px 0; }
+    .wx-web input[type=checkbox] { width:auto; }
+    .wx-web .wx-body,.wx-web .wx-stamp { overflow-wrap:anywhere; text-wrap:pretty; }
+    @media (max-width:480px) {
+      .wx-web .wx-top button { grid-area:1/2; padding:5px 12px; }
+      .wx-web .wx-top .wx-stamp { grid-area:2/1/3/3; margin-top:4px; text-wrap:balance; }
+    }
+    .wx-web [hidden],.wx-web select:not([hidden]) + .wx-body .wx-place > strong { display:none!important; }
+    .wx-web select:not([hidden]) + .wx-body .wx-place { margin-top:0; border:0; padding-top:0; }
     .wx-place { margin:10px 0; border-top:1px solid var(--line); padding-top:10px; }
     .wx .wx-place p { margin:4px 0; font-size:15px; }
     .wx small,.wx-stamp { display:block; color:var(--fg-muted); font-size:14px; }
@@ -2680,10 +2692,14 @@
             compare.map(s=>'<p>'+esc(s)+'</p>').join('')+'</details>':'')+detail+
           (p.missing?.length?'<small>待核实 · '+esc(p.missing.join('、'))+'</small>':'')+'</div>';
       }
+      /* WEATHER_WEB */
       function mountWeather(d) {
         const box=document.getElementById('wx-live');
         wxRefresh=null;
-        if (!box) return;
+        if (!box) {
+          if (typeof hostedWeather === 'function') wxRefresh=hostedWeather(d);
+          return;
+        }
         const body=box.querySelector('.wx-body'), btn=box.querySelector('button'), stamp=box.querySelector('.wx-stamp');
         const endpoint=D.weather_endpoint;
         const url=endpoint+'/'+d.day+'/'+d.date;
@@ -2739,7 +2755,7 @@
       }
       document.addEventListener('visibilitychange',()=>{if(!document.hidden) wxRefresh?.()});
       window.addEventListener('online',()=>wxRefresh?.(true));
-      if (D?.weather_endpoint) setInterval(()=>wxRefresh?.(),30000);
+      if (D?.weather_endpoint || typeof hostedWeather==='function') setInterval(()=>wxRefresh?.(),30000);
 
       function renderDayPanel(dayIdx) {
         const d = D.days[dayIdx - 1];

@@ -74,6 +74,15 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None) -> str:
     components = food_html(trip, checklist)
     food_script = (ASSETS / "food.js").read_text(encoding="utf-8") if components != checklist else ""
     html = html.replace("/* FOOD_MODULE */", food_script)
+    weather = ""
+    if not trip.get("weather_endpoint") and "/* WEATHER_WEB */" in html:
+        # Only inline the pure helpers. Never include the Node transports or credentials.
+        source = Path(__file__).with_name("weather.cjs").read_text(encoding="utf-8")
+        _, shared, _ = re.split(r"^// WEATHER_SHARED_(?:START|END)$", source, flags=re.M)
+        if re.search(r"\b(?:require|process|qauth|privateRead|module|fs)\b|</script", shared, re.I):
+            raise ValueError("天气模块包含非浏览器代码")
+        weather = (ASSETS / "weather-web.js").read_text(encoding="utf-8").replace("/* WEATHER_SHARED */", shared)
+    html = html.replace("/* WEATHER_WEB */", weather)
     for i,day in enumerate(trip.get("days") or [],1):
         guide = guide_html(day,interactive=True)
         if guide:

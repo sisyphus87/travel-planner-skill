@@ -62,7 +62,7 @@ python3 scripts/publish_pages.py --reviewed /path/to/trip.html /path/to/offline_
 
 ## 动态天气
 
-GitHub Pages 只能托管静态网页。需要联网更新时按[天气服务部署](weather.md#github-pages-上的动态天气)配置已授权的独立 HTTPS 服务和 weather_endpoint。发布前核对清单、域名、凭据隔离、API 权益、来源标注及失效回退，禁止把本地地址或服务凭据发布出去。
+HTTPS 托管页默认通过[和风网站专用 API Key](weather.md#github-pages-上的动态天气)联网，用户在可信页面输入凭据。应用限制可选，发布时沿用已有设置，保留天气组件，核对产品范围、来源标注和失效回退。已有独立代理可显式配置 weather_endpoint。禁止发布密钥、私有清单或本地地址。
 
 ## 地图 Key
 
