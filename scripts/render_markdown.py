@@ -340,6 +340,8 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
         lines.append(f"- 总预算：{_price(budget)}")
         if budget.get("note"):
             lines.append(f"- {_md_text(budget['note'])}")
+        if "租车" in str(budget.get("disclaimer") or "") and budget["disclaimer"] != budget.get("note"):
+            lines.append(f"- {_md_text(budget['disclaimer'])}")
 
     if trip.get("weather_plan"):
         lines.extend(["", "## 天气策略", _md_text(trip["weather_plan"])])

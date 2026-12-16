@@ -13,6 +13,7 @@
 | 时间有限，路线只能二选一 | 比较看点、转场和体力成本，选好方向再排日程 | [路线取舍](planning-guide.md#choices) |
 | 选住区、挑酒店 | 按每日首末站比较通勤，列分店、可比总价和住客负评，等你选定 | [选店](references/hotel-planning.md) |
 | 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
+| 要不要自驾、在哪里取还车 | 按门到门耗时、驾驶负担和接驳比较全程租、分段租与不租车，选定后写入时间线和导航 | [租车网点与接驳](references/rental.md) |
 | 找顺路餐厅、逛本地美食 | 每日餐次保留主店和备选，另按城市、类别和当天沿线查店 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
 | 定稿或只改外观 | 定稿交付两版同源 HTML。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
@@ -29,6 +30,7 @@
 | 机票 | 并行查飞猪、同程程心、携程问道 | [`search flight`](references/domestic-ota.md#查询) 查航班、舱位和价格。行李、退改与航变回航司核实 |
 | 景区门票 | 美团酒旅优先，按需再查飞猪 → 同程程心 → 携程问道 | [`search ticket`](references/domestic-ota.md#查询) 美团有可用候选即停。分清单票、优惠票、联票和单独服务。开放日、预约、放票及优惠回景区或场馆官方渠道核实 |
 | 目的地、玩法与避坑 | 小红书点点 AI、独立原帖及评论，景区和文旅部门公告 | [点点初筛，再读原帖](references/xhs-research.md)，核对季节、排队和施工。临时关闭与管制以官方通知为准 |
+| 租车网点 | 高德地图查神州租车、一嗨租车、哈啰租车 | [附近网点查询](references/rental.md) 提供门店全名、地址、直线距离与导航。营业、接驳及异地还车需另核，不查租价、不估费 |
 | 住区、景点定位与市内交通 | 高德地图、当地公交和地铁运营方 | [高德 MCP 或官方 REST](references/amap-mcp-usage.md) 查具体入口、坐标和分段耗时。首末班及临时变化查运营方 |
 | 景区专线、县际班车和拼车 | 小红书点点 AI、原帖与评论、高德、车站或运营方 | [接驳核查](references/xhs-research.md#交通分工) 区分方向和上车点，核对班次与末班。拼车经验只作线索 |
 | 餐厅、特色菜和排队 | 小红书、美团攻略、高德地图、餐厅公开菜单 | [按分店筛选](references/meal-recommendations.md)，查实访评价、人均、营业时间和绕路成本。美团酒旅授权不含餐饮实查 |

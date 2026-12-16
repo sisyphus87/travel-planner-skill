@@ -1009,11 +1009,16 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
         for i, p in enumerate(d.get("pois") or []):
             if not isinstance(p, dict):
                 continue
-            err = _valid_price_field(p.get("price"), f"{day_label}.pois[{i}]")
-            if err:
-                errors.append(err)
+            # Selected rental stops are checked against the private plan by check_plan.
+            if p.get("rental_id") and p.get("rental_event") in ("pickup", "return"):
+                if p.get("price") is not None:
+                    errors.append(f"{day_label}.pois[{i}] 取还车不填价格")
             else:
-                _add_price(p.get("price"))
+                err = _valid_price_field(p.get("price"), f"{day_label}.pois[{i}]")
+                if err:
+                    errors.append(err)
+                else:
+                    _add_price(p.get("price"))
             for j, sc in enumerate(p.get("slot_costs") or []):
                 if not isinstance(sc, dict):
                     warnings.append(f"{day_label}.pois[{i}].slot_costs[{j}] 非对象")
@@ -1025,6 +1030,10 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
                     warnings.append(err)
         for i, t in enumerate(d.get("transports") or []):
             if not isinstance(t, dict):
+                continue
+            if t.get("rental_id") and t.get("mode") == "driving":
+                if t.get("fare") is not None:
+                    errors.append(f"{day_label}.transports[{i}] 租车自驾不填车费")
                 continue
             err = _valid_price_field(t.get("fare"), f"{day_label}.transports[{i}]")
             if err:

@@ -2823,7 +2823,9 @@
           const ctx = buildSlotContext(d, p, poiArrIdx, dayIdx - 1, mealsUsed, pendingMeals);
           const costItems = buildSlotCostItems(d, p, ctx);
           slotCostCache[slotId] = costItems;
-          const costUi = renderCostMarginHtml(costItems, slotId);
+          const costUi = p.rental_event && !costItems.lines.length
+            ? { marginHtml: '', pillHtml: '' }
+            : renderCostMarginHtml(costItems, slotId);
 
           // "下一站"小条（从本 POI 出发的 transport）
           const nextTransport = d.transports && d.transports.find(t => t.from_idx === p.idx);

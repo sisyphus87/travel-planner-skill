@@ -12,10 +12,16 @@ import re
 import sys
 from urllib.parse import parse_qsl, urlsplit
 
+if __package__:
+    from .rental import check_rentals
+else:
+    from rental import check_rentals
+
 
 PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_reviews",
            "planning_notes", "selection_history", "internal_checks", "decision_log",
-           "pending_decisions", "retired_names", "stay_choices", "route_options"}
+           "pending_decisions", "retired_names", "stay_choices", "route_options",
+           "rental_choices", "rental_options", "rental_candidates"}
 
 
 # ECMAScript String.trim, including BOM, for an identical Python/Node manifest digest.
@@ -75,6 +81,11 @@ def public_only(value):
         if any(str(k).lower() in {"qweather", "amap_mcp_key", "amap_web_key", "weather_key", "api_key",
                                   "private_key", "jwt", "authorization", "qweather_key", "qweather_token"} for k in value):
             raise ValueError("行程不可含天气或地图凭据")
+        if any(str(k).lower().replace("_", "") in {
+                "memberno", "entno", "priceuniqueflag", "priceidentity", "rentermobile",
+                "rentername", "secretkey", "signkey", "encryptionkey", "drivinglicense"
+        } for k in value):
+            raise ValueError("行程不可含租车身份、报价标识或密钥")
         if PRIVATE.intersection(value) or value.get("kind") == "private_plan":
             raise ValueError("发现内部工作资料，请移到独立的 *.plan.json")
         for child in value.values():
@@ -316,6 +327,7 @@ def check(trip, plan):
                        date.fromisoformat(dates[0]) + timedelta(days=i) for i,d in enumerate(days)):
         return ["行程日期或日序不连续"]
     errors = check_stays(trip, plan, dates)
+    errors.extend(check_rentals(trip, plan))
     if "trip_id" in trip and (not isinstance(trip["trip_id"], str) or not trip["trip_id"].strip()):
         errors.append("trip_id 须为本次独立的非空标识")
     if plan.get("trip_id") != trip.get("trip_id"):
@@ -344,6 +356,7 @@ def guard(path, trip):
         errors = check(trip, json.loads(work.read_text(encoding="utf-8")))
     else:
         errors = check_journeys(trip)
+        errors.extend(check_rentals(trip, {}))
     if errors:
         raise ValueError("；".join(errors))
 

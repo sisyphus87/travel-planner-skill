@@ -270,6 +270,8 @@
       "required": ["idx", "name", "time", "duration_min", "lng", "lat"],
       "properties": {
         "idx": {"type": "integer", "minimum": 1},
+        "rental_id": {"type": "string", "minLength": 1},
+        "rental_event": {"enum": ["pickup", "return"]},
         "name": {"type": "string", "minLength": 1},
         "time": {"type": "string", "minLength": 1},
         "duration_min": {"type": "number", "exclusiveMinimum": 0},
@@ -285,6 +287,7 @@
       "type": "object",
       "required": ["from_idx", "to_idx", "mode", "duration_min", "source"],
       "properties": {
+        "rental_id": {"type": "string", "minLength": 1},
         "from_idx": {"type": "integer", "minimum": 0},
         "to_idx": {"type": "integer", "minimum": 0},
         "mode": {"type": "string", "minLength": 1},
