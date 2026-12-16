@@ -17,7 +17,8 @@ from urllib.parse import urlparse
 
 from check_plan import guard, public_only, page_data
 from render_checklist import digest, render_checklist, trip_key
-from render_guides import guide_html
+from render_guides import comparison_link, day_context, day_sources, guide_slots, slot_html
+from render_offline import flat_body
 from food_guide import food_html
 
 from style_guide import ASSETS, LINK, style_guide, trip_design
@@ -83,13 +84,30 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None) -> str:
             raise ValueError("天气模块包含非浏览器代码")
         weather = (ASSETS / "weather-web.js").read_text(encoding="utf-8").replace("/* WEATHER_SHARED */", shared)
     html = html.replace("/* WEATHER_WEB */", weather)
-    for i,day in enumerate(trip.get("days") or [],1):
-        guide = guide_html(day,interactive=True)
-        if guide:
-            components += f'<template id="guide-{i}">{guide}</template>'
+    for marker, asset in (("MAP_MODULE", "map.js"), ("MAP_STYLE", "map.css"),
+                          ("READING_MODULE", "reading.js"), ("READING_STYLE", "reading.css")):
+        token = f"/* {marker} */"
+        if token in html:
+            html = html.replace(token, (ASSETS / asset).read_text(encoding="utf-8"))
+    days = trip.get("days") or []
+    for i, day in enumerate(days, 1):
+        for key, content in (("context", day_context(day)), ("sources", day_sources(day))):
+            if content:
+                components += f'<template id="{key}-{i}">{content}</template>'
+        for idx, items in guide_slots(day).items():
+            if items:
+                slot = str(i) if idx is None else f"d{i}-p{int(idx)}"
+                components += f'<template id="guide-{slot}">{slot_html(items, interactive=True)}</template>'
+    if any(p.get("reading") for d in days for p in d.get("pois", [])):
+        components += (ASSETS / "reading.html").read_text(encoding="utf-8")
+    fragments = {
+        "<!-- TRIP_COMPONENTS -->": components,
+        "<!-- COMPARISON_BACK -->": comparison_link(trip),
+        "<!-- NO_SCRIPT_GUIDE -->": flat_body(trip) if days and "<!-- NO_SCRIPT_GUIDE -->" in html else "",
+    }
     # Make one pass over the template. Data containing marker text stays literal.
-    html = re.sub(r"\{\{[A-Z_]+\}\}|<!-- TRIP_COMPONENTS -->", lambda m: (
-        components if m[0] == "<!-- TRIP_COMPONENTS -->" else
+    html = re.sub(r"\{\{[A-Z_]+\}\}|<!-- (?:TRIP_COMPONENTS|COMPARISON_BACK|NO_SCRIPT_GUIDE) -->", lambda m: (
+        fragments[m[0]] if m[0] in fragments else
         assignment if m[0] == "{{TRIP_DATA}}" else
         repl[m[0]] if m[0] == "{{HOTEL_AMAP_URI}}" else
         text(repl[m[0]]) if m[0] in repl else m[0]

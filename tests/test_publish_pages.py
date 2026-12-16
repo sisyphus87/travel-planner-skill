@@ -126,6 +126,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(git("rev-parse", "main"), sha)
         self.assertEqual(git("show", "main:untouched"), "other")
         self.assertIn("原来的目录", files["index.html"])
+        self.assertNotIn("offline_flat.html", files["index.html"])
         self.assertIn("# Original", files["README.md"])
         self.assertNotIn("<b>", files["index.html"])
         self.assertEqual(git("diff", "--name-only", original, sha).splitlines(), sorted(files))

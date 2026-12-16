@@ -20,7 +20,7 @@ def trip_key(trip):
     return "tp2_" + digest(identity)
 
 
-def checklist(trip):
+def checklist(trip, *, include_stops=True):
     before = texts(trip.get("checklist"), "checklist")
     days = trip.get("days") or []
     actions = {d["day"]: texts(d.get("checklist"), "每日 checklist") for d in days}
@@ -44,7 +44,7 @@ def checklist(trip):
     yield "行前", "出发准备", "", list(dict.fromkeys(before))
     for d in days:
         items = list(actions[d["day"]])
-        for p in d.get("pois", []):
+        for p in d.get("pois", []) if include_stops else []:
             label = f'{p.get("time","")}  {p.get("name","")}'.strip()
             if p.get("service_no"):
                 verb = "起飞" if p.get("next_mode") == "flight" else "发车"

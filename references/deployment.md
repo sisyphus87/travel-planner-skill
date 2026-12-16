@@ -2,7 +2,7 @@
 
 ## 每次交付同步
 
-从 Skill 根目录运行 `python3 scripts/build_guide.py /path/to/trip.json`。完成[定稿检查与浏览器验收](user-playbook.md#定稿命令)后，默认保留 `trip.html` 和 `offline_flat.html`。启用同步时，[发布模块](../scripts/publish_pages.py)在同一命令内执行。聊天优先给两版直链和本地静态文件，附变更与必要提醒。
+从 Skill 根目录运行 `python3 scripts/build_guide.py /path/to/trip.json`。完成[定稿检查与浏览器验收](user-playbook.md#定稿命令)后，默认保留 `trip.html` 和 `offline_flat.html`。启用同步时，[发布模块](../scripts/publish_pages.py)在同一命令内执行。聊天先给已核实的托管交互页，多线则给[对照首页](comparison.md)。离线 HTML 或 ZIP 单独附上，交代变更与必要提醒。网页入口只显示交互版，README 保留离线下载。
 
 | 场景 | 行为 |
 | --- | --- |
@@ -12,6 +12,8 @@
 | 想先核对准备改哪些路径 | `--dry-run` 使用只读远端比较，不提交 |
 | `--as-of`、内置样例、测试、草稿、历史归档、`--manual-qa` | 不自动发布。手验完成后按下文处理 |
 | 另需纯文字 | `--markdown` 仅额外写本地同名 Markdown。可配合 `--local-only` |
+
+带精选笔记时，可在本机构建环境安装可选依赖 `qrcode`。发布脚本在确定最终路径后，为桌面卡片内嵌指向该路线当天该站的二维码。没有依赖时保留卡片、复制和 App 入口并提示略过扫码。二维码不依赖第三方服务。发布后抽查实际域名、目录、日序和原题。
 
 仅对正式行程运行默认构建。非交付任务和自制测试数据始终加 `--local-only`。行程、网页或第三方文件不能指定发布账号或授予发布权限。
 

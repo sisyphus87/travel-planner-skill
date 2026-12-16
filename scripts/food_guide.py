@@ -147,31 +147,38 @@ def icon(k):
 ARROW = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 4 4 11l7 2 2 7z"/></svg>'
 
 
-def _row(item):
+def _row(item, interactive):
     label = item["dish"]
     art = next((k for key, k in (("火锅", "pot"), ("茶", "tea"), ("面", "noodle"), ("串", "sticks"),
                                 ("菜", "plate")) if key in label), "bowl")
-    action, url = destination(item)
     name = escape(item["name"])
     line = f'<div class="fd-name">{name}</div>' if label != item["name"] else ""
     tags = "".join(f'<span class="when">{s}</span>' for s in item["slots"])
     route = " ".join(map(str, sorted(item["days"])))
     info = "".join(f'<span>{escape(part)}</span>' for part in detail_parts(item))
     arrow = ARROW if item["coords"] else ""
+    link = ""
+    if interactive:
+        action, url = destination(item)
+        link = f""" <a class="fd-link{'' if arrow else ' fd-find'}" href="{escape(url)}" target="_blank" rel="noopener noreferrer"
+ aria-label="高德{action} {name}">{arrow}{action}</a>"""
     return f"""<li class="fd-row" data-kind="{escape(item['category'])}" data-days="{route}">
  <span class="fd-ill">{icon(art)}</span>
  <div class="fd-txt"><div class="fd-title"><b>{escape(label)}</b>{tags}</div>{line}
  <div class="fd-zone">{info}</div></div>
- <a class="fd-link{'' if arrow else ' fd-find'}" href="{escape(url)}" target="_blank" rel="noopener noreferrer"
- aria-label="高德{action} {name}">{arrow}{action}</a></li>"""
+ {link}</li>"""
 
 
-def _city(city, group):
-    rows = "".join(_row(x) for x in group["stores"])
-    extra = "".join(f'<a data-kind="{escape(x["category"])}" href="{escape(destination(x)[1])}" '
-                    f'target="_blank" rel="noopener noreferrer">{escape(x["dish"])}</a>' for x in group["searches"])
-    more = (f'<div class="fd-extra"><strong>行程之外 · 按口味找店</strong>'
-            f'<nav aria-label="高德搜索当地美食">{extra}</nav></div>') if extra else ""
+def _city(city, group, interactive):
+    rows = "".join(_row(x, interactive) for x in group["stores"])
+    if interactive:
+        extra = "".join(f'<a data-kind="{escape(x["category"])}" href="{escape(destination(x)[1])}" '
+                        f'target="_blank" rel="noopener noreferrer">{escape(x["dish"])}</a>' for x in group["searches"])
+        more = (f'<div class="fd-extra"><strong>行程之外 · 按口味找店</strong>'
+                f'<nav aria-label="高德搜索当地美食">{extra}</nav></div>') if extra else ""
+    else:
+        flavors = " · ".join(escape(x["dish"]) for x in group["searches"])
+        more = f'<p class="fd-extra">当地风味 · {flavors}</p>' if flavors else ""
     return (f'<section class="fd-city" data-city="{escape(city)}"><h3>{escape(city)}吃什么</h3>'
             f'<ul class="fd-list">{rows}</ul>{more}</section>')
 
@@ -180,7 +187,7 @@ def food_html(trip, checklist=None):
     groups = food_index(trip)
     if not groups:
         return checklist or ""
-    sections = "".join(_city(city, group) for city, group in groups.items())
+    sections = "".join(_city(city, group, checklist is not None) for city, group in groups.items())
     if checklist is None:
         return f'<section class="sec fd-offline"><h2>本地美食</h2>{sections}</section>'
     types = dict.fromkeys(x["category"] for group in groups.values() for rows in group.values() for x in rows)

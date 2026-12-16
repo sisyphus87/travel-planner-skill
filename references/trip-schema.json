@@ -15,6 +15,7 @@
     "rechecks"
   ],
   "properties": {
+    "comparison_url": {"type": "string", "pattern": "^(?:(?:[.][.]?/)?[a-zA-Z0-9_-]+/(?:index[.]html)?|(?:[.][.]?/)?index[.]html|[.][.]/)$"},
     "trip_id": {"type": "string", "minLength": 1},
     "checklist": {"$ref": "#/$defs/textList"},
     "trip_name": {"type": "string", "minLength": 1},
@@ -71,15 +72,31 @@
   },
   "$defs": {
     "textList": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "reading": {
+      "type": "object",
+      "required": ["note_id", "title", "label", "date", "reason"],
+      "additionalProperties": false,
+      "dependentRequired": {"likes": ["asof"], "asof": ["likes"]},
+      "properties": {
+        "note_id": {"type": "string", "pattern": "^[a-f0-9]{24}$"},
+        "title": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "date": {"type": "string", "format": "date"},
+        "reason": {"type": "string", "minLength": 1},
+        "likes": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}]},
+        "asof": {"type": "string", "format": "date"}
+      }
+    },
     "guide": {
       "type": "object",
       "properties": {
         "tips": {"$ref": "#/$defs/textList"},
         "links": {"type": "array", "items": {
-          "type": "object", "required": ["title", "url"],
+          "type": "object", "required": ["title", "url"], "additionalProperties": false,
           "properties": {
+            "poi_idx": {"type": "integer", "minimum": 1},
             "title": {"type": "string", "minLength": 1},
-            "url": {"type": "string", "format": "uri", "pattern": "^https://"}
+            "url": {"type": "string", "format": "uri", "pattern": "^https://(www[.])?(xiaohongshu[.]com/(explore|discovery/item)/[a-f0-9]{24}|xhslink[.]com/([a-z]/)?[a-zA-Z0-9_-]+)/?$"}
           }
         }}
       }
@@ -230,6 +247,18 @@
         "theme": {"type": "string"},
         "checklist": {"$ref": "#/$defs/textList"},
         "guide": {"$ref": "#/$defs/guide"},
+        "group_label": {"type": "string"},
+        "effort": {"type": "string"},
+        "finish": {"type": "string"},
+        "priority": {"type": "string"},
+        "references": {"type": "array", "items": {
+          "type": "object", "required": ["title", "url"],
+          "properties": {
+            "title": {"type": "string", "minLength": 1},
+            "url": {"type": "string", "format": "uri", "pattern": "^https://"},
+            "site": {"type": "string"}, "date": {"type": "string"}
+          }
+        }},
         "weather": {"type": "string"},
         "weather_points": {
           "type": "array", "minItems": 1, "maxItems": 4,
@@ -277,6 +306,9 @@
         "duration_min": {"type": "number", "exclusiveMinimum": 0},
         "lng": {"type": "number", "minimum": 73, "maximum": 136},
         "lat": {"type": "number", "minimum": 3, "maximum": 54},
+        "visit_tip": {"type": "string", "minLength": 1},
+        "reading": {"$ref": "#/$defs/reading"},
+        "site_only": {"type": "boolean"},
         "weather_sensitive": {"type": "boolean"},
         "indoor_backup": {"type": "string"},
         "requires_booking": {"type": "boolean"},
@@ -288,6 +320,7 @@
       "required": ["from_idx", "to_idx", "mode", "duration_min", "source"],
       "properties": {
         "rental_id": {"type": "string", "minLength": 1},
+        "on_site": {"type": "boolean"},
         "from_idx": {"type": "integer", "minimum": 0},
         "to_idx": {"type": "integer", "minimum": 0},
         "mode": {"type": "string", "minLength": 1},

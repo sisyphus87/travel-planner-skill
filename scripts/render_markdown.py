@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from check_plan import guard, public_only
-from render_guides import daily_guide, texts
+from render_guides import guide_slots, texts
 from food_guide import food_markdown
 
 
@@ -223,6 +223,9 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
         if any(day_meta):
             lines.append(" · ".join(item for item in day_meta if item))
 
+        slots = guide_slots(day)
+        for text, url in slots[None]:
+            lines.append("- " + (_linked(text, url) if url else _md_text(text)))
         for poi in day.get("pois") or []:
             if not isinstance(poi, dict):
                 continue
@@ -236,6 +239,10 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
             detail = poi.get("note") or poi.get("why")
             if detail:
                 lines.append(f"  - {_md_text(detail)}")
+            for text, url in slots.get(poi.get("idx", 0), []):
+                lines.append("  - " + (_linked(text, url) if url else _md_text(text)))
+            if r := poi.get("reading"):
+                lines.append(f"  - 小红书选读 · 《{_md_text(r['title'])}》 · {r['date']} · {_md_text(r['reason'])}")
             price = _price(poi.get("price"))
             if price:
                 lines.append(f"  - 费用：{price}")
@@ -279,12 +286,6 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
                 lines.append(f"  - 调整影响：{_md_text(plan_b['impact'])}")
             if plan_b.get("route_note"):
                 lines.append(f"  - 路线：{_md_text(plan_b['route_note'])}")
-
-        tips, links = daily_guide(day)
-        if day.get("guide") and (tips or links):
-            lines.append("- **小红书攻略与原帖**" if links else "- **游览提示**")
-            lines.extend(f"  - {_md_text(t)}" for t in tips)
-            lines.extend(f"  - {_linked(name,url)}" for name,url in links)
 
         for note in day.get("safety_notes") or []:
             if isinstance(note, dict):

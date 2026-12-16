@@ -14,8 +14,10 @@ from urllib.parse import parse_qsl, urlsplit
 
 if __package__:
     from .rental import check_rentals
+    from .render_guides import comparison_link, guide_slots
 else:
     from rental import check_rentals
+    from render_guides import comparison_link, guide_slots
 
 
 PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_reviews",
@@ -84,6 +86,10 @@ def _weather_field(name):
 def public_only(value):
     """Reject private planning data before the whole trip is embedded in HTML."""
     if isinstance(value, dict):
+        if "comparison_url" in value:
+            comparison_link(value)
+        if "pois" in value and isinstance(value["pois"], list):
+            guide_slots(value)
         if "weather_endpoint" in value and not re.fullmatch(
                 r"(?:https://[a-z0-9.-]+|http://127[.]0[.]0[.]1:[0-9]{1,5})/weather",
                 str(value["weather_endpoint"])):
@@ -148,7 +154,7 @@ def check_stays(trip, plan, dates):
         if covered & nights:
             errors.append("住宿区间重叠，请核对换住日")
         covered.update(nights)
-        if stay.get("basis") == "no_hotel" and stay.get("reason"):
+        if stay.get("basis") == "no_hotel" and isinstance(stay.get("reason"), str) and stay["reason"].strip():
             continue
         name = stay.get("name")
         if not name or stay.get("basis") not in {"selected", "booked", "specified", "delegated"}:
@@ -308,6 +314,9 @@ def check_day(day, bookings):
         main = meal.get("main") or {}
         if main.get("name") and main["name"] == (meal.get("alt") or {}).get("name"):
             errors.append(f"{label} {slot} 主备餐厅相同")
+        if "anchor_idx" in main and (main["anchor_idx"] not in by_id or
+                main.get("poi_idx", main["anchor_idx"]) != main["anchor_idx"]):
+            errors.append(f"{label} {slot} 用餐时段未对应有效站点")
         if "poi_idx" in main:
             poi = by_id.get(main["poi_idx"]) or {}
             if not main.get("name") or main["name"] not in poi.get("name", ""):

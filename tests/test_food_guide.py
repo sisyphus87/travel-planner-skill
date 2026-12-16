@@ -39,7 +39,8 @@ class LocalFood(unittest.TestCase):
         self.assertEqual(style_guide(page), page)
         self.assertNotIn("<script", static)
         self.assertNotIn("<details", static)
-        self.assertEqual(static.count('class="fd-row"'), page.count('class="fd-row"'))
+        self.assertEqual(static.count('class="fd-row"'), page.split('<noscript>')[0].count('class="fd-row"'))
+        self.assertNotIn('uri.amap.com', static)
         self.assertEqual(page.count('id="food-panel"'), 1)
 
     def test_legacy_and_empty(self):

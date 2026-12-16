@@ -2,7 +2,7 @@
 
 一款给 Codex、ZCode 等 AI Agent 使用的旅行规划 Skill。先和你商量去哪儿、住哪儿，选好再把车次、门票、餐馆和预算排到每天。途中遇到航班改点、景区闭馆，也可以接着原行程调整。
 
-**默认交付两版 HTML。** 出门用交互版勾选待办、打开导航，离线时看静态展开版。开启 [GitHub Pages 同步](references/deployment.md)后，定稿和修改都会更新原链接。
+**主入口是托管交互页。** 出门用它看天气和地图、勾选清单、读沿途笔记。离线备用文件单独保存。开启 [GitHub Pages 同步](references/deployment.md)后，定稿和修改都会更新原链接。
 
 [核心能力](#核心能力) · [检索平台一览](#检索平台一览) · [试着这样聊](#试着这样聊) · [酒店比价](#酒店怎么选) · [交通与吃饭](#交通与吃饭) · [行程调整](#定稿与改行程) · [生成路书](#生成路书) · [安装与配置](#安装与配置) · [模块与提示词](#模块与提示词维护)
 
@@ -16,6 +16,7 @@
 | 要不要自驾、在哪里取还车 | 按门到门耗时、驾驶负担和接驳比较全程租、分段租与不租车，选定后写入时间线和导航 | [租车网点与接驳](references/rental.md) |
 | 找顺路餐厅、逛本地美食 | 每日餐次保留主店和备选，另按城市、类别和当天沿线查店 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
+| 多套方案一起选 | [多路线对照](references/comparison.md)按日历日期对齐各线，点地点直达当天。另可打包离线文件和准备给家人的简短说明 | [对照页生成器](scripts/compare_guides.py) |
 | 定稿或只改外观 | 定稿交付两版同源 HTML。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
 
 ## 检索平台一览
@@ -94,7 +95,9 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 | 成品 | 适合怎么用 |
 | --- | --- |
 | `trip.html` 交互版 | 按天切换，展开行前和每日清单，勾选后查看进度。沿时间线查班次、攻略、原帖和地图导航。 |
-| `offline_flat.html` 静态展开版 | 在手机文件预览器里直接看每日行程、本地美食与预算。所有内容默认展开，打开导航和外部链接时仍需相应应用或网络。 |
+| `offline_flat.html` 静态展开版 | 断网也能看日程、清单、笔记要点、餐饮、费用与备选。只保留页内跳转，无脚本、在线天气、地图或外部按钮。 |
+
+**对照和阅读。** [多路线首页](references/comparison.md)只列交互入口。顶部日期可横滑，点行程地图的编号站名可查看位置和对应时段。高德 Web 地图加载失败时尝试街道底图，断网仍可查站名。游览提示跟着站点走，粉色按钮仅展示核过原帖和评论的[精选小红书笔记](references/xhs-research.md#站点选读)。可看要点、复制原题或打开 App。托管发布时可用 Python `qrcode` 在本机生成扫码入口。禁用脚本时，交互页直接显示全部日程。
 
 **每趟旅行单独设计。** 根据实际路线、季节和旅行方式选择封面、配色和排版。没有合适插图时使用文字封面。两版共用本次设计，保留清晰的大字时间线、雨天备选和安全提醒。[查看设计方法](references/visual-design.md)
 
@@ -114,14 +117,14 @@ python3 scripts/build_guide.py /path/to/trip.json
 
 | 输入文件 | 用途 |
 | --- | --- |
-| `trip.json` | 本次路线、班次、餐饮、预算和提醒。行前与每日可补充 `checklist`，每天的 `guide.tips` 和 `guide.links` 存放核实过的提示和原帖。[本地美食](references/meal-recommendations.md)使用 `food_guide` 与每日 `meals`。 |
+| `trip.json` | 本次路线、班次、餐饮、预算和提醒。行前与每日可补充 `checklist`，每个站点可用 `visit_tip` 写提示、用 `reading` 放一篇核实过的原帖。[本地美食](references/meal-recommendations.md)使用 `food_guide` 与每日 `meals`。 |
 | `trip.plan.json` | 定稿必需的本机工作文件，记录路线和住宿选择、未决事项及撤销项。候选、负评证据与讨论记录留在这里。 |
 | `trip.design.json` | 可选的本次视觉配置。插图放在同一目录，生成时嵌入两份 HTML。 |
 
 - **新旅行**使用独立目录和新的 `trip_id`。同一行程的输入文件共用这个标识，后续调整时沿用。清单进度、地图折叠状态和自填预算分开保存。
 - **重新生成**会先检查决定是否已确认、行程数据是否一致，再生成两版 HTML。浏览器会在手机宽度下模拟系统亮色与深色，逐日核对时间线、导航目标、勾选记忆及提示文字对比度。通过后将旧成品归档到 `_history/`，在输入目录写入新版。
 - **迁移旧攻略**时，先把只存在于旧 HTML 或项目脚本里的清单和攻略核对后补回本次数据。只需换肤时可用 [style_guide.py](scripts/style_guide.py) 另存新版。
-- **自动同步**由[发布脚本](scripts/publish_pages.py)读取本机 `~/.travel-planner/pages.json`。仅在用户授权并启用后上传公开副本、更新网站目录和 README，核验两版网页后给出直链。新安装默认只在本地生成。详见[配置与隐私](references/deployment.md)。
+- **自动同步**由[发布脚本](scripts/publish_pages.py)读取本机 `~/.travel-planner/pages.json`。仅在用户授权并启用后上传公开副本、更新网站目录和 README，核验两版网页后给出主链接，静态文件单独备用。新安装默认只在本地生成。详见[配置与隐私](references/deployment.md)。
 - **只在本地生成**加 `--local-only`。**只预览发布差异**加 `--dry-run`。需要文字版时加 `--markdown` 另存 `trip.md`，仅供本机使用。已存在的 Markdown 不随默认构建更新。
 
 [运行内置样例](examples/README.md) · [数据结构](references/trip-schema.json) · [浏览器验收](references/user-playbook.md#guide-qa)
@@ -193,7 +196,7 @@ python3 scripts/preflight.py --only ota --kinds train
 
 **回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
 
-**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。天气查询和托管页模拟测试另跑 `node --test tests/weather.test.cjs tests/weather-web.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
+**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。天气和地图等浏览器模拟测试另跑 `node --test tests/*.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
 
 ## 许可
 

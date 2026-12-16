@@ -1,0 +1,41 @@
+
+.poi-actions a.xhs-link{gap:5px;max-width:100%;min-width:0;background:#fff0ef;color:#ab2032;text-align:left;line-height:1.42}
+.poi-actions .xhs-link svg,.poi-actions .xhs-link .x-count{flex:none}
+.poi-actions .xhs-link .x-count{font-weight:500;font-size:.94em;margin-inline:-5px}
+.poi-actions .xhs-link:hover{background:#ffe6e3;text-decoration:none}
+#note-reader{position:fixed;inset:0;margin:auto;background:#fffdfa;color:#332b23;width:min(calc(100vw - 28px),470px);max-width:unset;max-height:88vh;max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:none;box-sizing:border-box;padding:23px 25px 20px;border-radius:21px;box-shadow:0 12px 58px #17130b33;text-align:left;z-index:11000;font:normal 16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif}
+#note-reader:not([open]){display:none!important}
+#note-reader::backdrop{background:rgba(26,26,20,.47)}
+html:has(#note-reader[open]){overflow:hidden}
+#note-reader .note-head,#note-reader .note-actions,#note-reader .note-scan{display:flex;align-items:center;gap:10px}
+#note-reader .note-head{justify-content:space-between;color:#a51b31;font-size:15px;font-weight:650}
+#note-reader button,#note-reader a{appearance:none;display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:7px 14px;background:#f5eee6;color:#514136;border:0;box-shadow:none;border-radius:11px;font:600 15px/1.45 -apple-system,system-ui;cursor:pointer;text-decoration:none}
+#note-reader [data-dismiss]{padding:0;width:36px;height:36px;min-height:36px;border-radius:50%;font-size:23px;font-weight:400;flex:none}
+#note-reader h2{color:#30291f;font-family:inherit;font-size:22px;font-weight:700;line-height:1.47;letter-spacing:.01em;text-wrap:pretty;word-break:normal;overflow-wrap:anywhere;margin:10px 0 5px;user-select:text;-webkit-user-select:text}
+#note-reader p{color:#615c54;font-size:14px;margin:10px 0 0;padding:0}
+#note-reader .note-meta{margin:0;color:#7b7063}
+#note-reader .note-reason{font-size:17px;line-height:1.83;color:#342f28;margin:18px 0 20px}
+#note-reader .note-actions{flex-wrap:wrap}
+#note-reader a[data-app]{background:#ab2032;color:#fff}
+#note-reader :is(button,a):focus-visible,.poi-actions .xhs-link:focus-visible{outline:2px solid #92162d;outline-offset:3px}
+#note-reader .note-scan{border-top:1px solid #e9e2d9;margin-top:18px;padding-top:14px;gap:16px}
+#note-reader .note-scan b{font-weight:600;color:#332b23}
+#note-reader .note-scan p{margin:3px 0 0}
+#note-reader .note-code{width:106px;flex:none}
+#note-reader .note-code svg{width:100%;height:auto;display:block}
+@media(max-width:720px),(pointer:coarse){
+ #note-reader .note-scan{display:none}
+ #note-reader{padding:17px 19px 20px}
+ #note-reader h2{font-size:20px}
+ #note-reader .note-reason{font-size:16px}
+}
+@media(max-width:365px){
+ #note-reader :is(a[data-app],button[data-copy]){font-size:14px;padding-inline:9px}
+ .poi-actions a.xhs-link{font-size:13.5px;gap:4px}
+}
+@media print{#note-reader{display:none!important}}
+
+#note-reader .note-scan[hidden]{display:none}
+.poi-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.poi-actions a,.poi-actions .only-hint,.xhs-link{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;min-height:38px;box-sizing:border-box;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:15px;font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.poi-actions .xhs-link svg{width:17px;height:17px}

@@ -18,9 +18,8 @@ const hostedWeather=(()=>{
   }
   // Only the JS SDK's own key goes to AMap. Never forward the QWeather header.
   async function compare(mode,id) {
-    if(window.AMAP_KEY && !window.AMap?.plugin && document.readyState!=='complete')
-      await timed(done=>window.addEventListener('load',()=>done(true),{once:true}))
-    const A=window.AMap
+    const A=window.AMap?.plugin ? window.AMap : window.AMAP_KEY ?
+      await loadAmapSdk().catch(()=>null) : null
     if(!A?.plugin) return null
     const name=mode==='area'?'Geocoder':'Weather'
     return timed(done=>A.plugin('AMap.'+name,()=>{

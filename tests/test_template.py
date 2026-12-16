@@ -11,11 +11,12 @@ class TemplateStaticTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.html = (ROOT / "assets" / "template.html").read_text(encoding="utf-8")
+        cls.map_js = (ROOT / "assets" / "map.js").read_text(encoding="utf-8")
 
     def test_map_key_is_not_read_from_url(self) -> None:
-        self.assertNotIn("URLSearchParams(location.search).get('k')", self.html)
-        self.assertNotIn('URLSearchParams(location.search).get("k")', self.html)
-        self.assertIn("localStorage.getItem('amap_web_key')", self.html)
+        self.assertNotIn("URLSearchParams(location.search).get('k')", self.html + self.map_js)
+        self.assertNotIn('URLSearchParams(location.search).get("k")', self.html + self.map_js)
+        self.assertIn("localStorage.getItem('amap_web_key')", self.html + self.map_js)
 
     def test_no_hardcoded_flight_route_fallback(self) -> None:
         self.assertNotIn("xmn-sha", self.html.lower())
@@ -33,8 +34,8 @@ class TemplateStaticTests(unittest.TestCase):
         for fragment in (
             "Day ${esc(d.day)}",
             '${esc(slotNum)}.',
-            '${esc(D.hotel.price.min)}',
-            '${esc(p.duration_min || \'?\')}',
+            '${esc(c.duration_min)}',
+            '${esc(slotId)}',
         ):
             self.assertIn(fragment, self.html)
 

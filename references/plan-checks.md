@@ -20,6 +20,8 @@ Agent 在本机非发布目录内维护 `trip.json` 同目录的 `trip.plan.json
 ```
 
 - 每一段记录真实依据。selected 为选中，specified 为直接指定，booked 为已订，delegated 仅限明确委托。夜车、自住、明确不需安排住宿等用 no_hotel 并给 reason。一日游无住宿时 stay_choices 为空。过去的成品仅在已有明确决定时沿用。已有清单或推荐不等于用户已决定。
+- **仅在明确要求暂略酒店时**，以本次独立的同一 `trip_id` 关联私有计划，逐段写 `basis: no_hotel` 与具体 `reason`，覆盖所有夜晚且不重叠。不要填假酒店、住宿节点、酒店接驳或用零元代替待定费用。V13 只在上述记录完整、没有住宿或酒店接驳且无未决选择时豁免多日行程。已选分店、局部缺夜或仅有公开说明均不能跳过。恢复住宿规划后重算早晚段。
+- 明确暂略机票或长途高铁时，从已知的当地活动范围编排，交代首末日预留和预算未含项，不填虚构站名或班次。仍核对市内和沿途跨城移动、必要接驳与真实已订安排。新票面确定后按下节补录并复核。
 - `hotel_candidates`、`review_evidence`、`route_options`、`planning_notes` 等仅存此工作文件。比价、负评原文证据与未被选中的店不进入 trip.json，旅客数据会嵌入网页，删除历史除外。retired_names 仅填已彻底撤掉且不再作为备选的精确旧店名、车次等，不能填普通地名。
 - 单店用原有 hotel.name，多店按段写 hotels[].name 或 primary，每个住宿日写 days[].hotel_name。核对同名分店地址。换住日早上从旧店出发、晚上进新店。多店需在现有时间线和导航中落到真实分店，不能靠新增字段自动生成页面。
 - 已在时间线独立设点的正餐用 meals.lunch/dinner.main.poi_idx 关联当天节点，节点名含完整分店名。仅顺路推荐或自理餐不用建点。门票预订用 prebook.day、poi_idx、poi_name、visit_date 绑定实际入园日，不能填抢票日。

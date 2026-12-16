@@ -1,0 +1,78 @@
+:root{
+  color-scheme:light;
+  --ink:#213e38;
+  --muted:#4d615d;
+  --line:#d6ded8;
+  --paper:#f7f6f0;
+  --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.65 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+main{width:min(74rem,100%);margin:auto;padding:1.25rem clamp(.85rem,4vw,2.5rem) 2.75rem}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.18em}
+a:focus-visible,.table-wrap:focus-visible{outline:3px solid #994929;outline-offset:3px}
+h1,h2,h3,p,dl,dd{margin:0}
+h1,h2,h3{font-family:var(--serif);line-height:1.35}
+nav{display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:.45rem 0 .9rem;border-bottom:1px solid var(--line)}
+nav span{color:#914226;font-weight:650}
+nav a{font-weight:650}
+header{padding:2rem 0 1.6rem}
+h1{font-size:clamp(2.45rem,6.4vw,4.2rem)}
+header p{max-width:48rem;color:var(--muted);margin-top:.65rem;white-space:pre-line}
+.focus{margin:0 0 1.6rem;padding:.95rem 1.2rem;border-radius:.75rem;background:#e9eae0}
+.focus h2{font-size:1.35rem}
+.focus ul{margin:.4rem 0 0;padding-left:1.3em}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
+.choice{min-width:0;display:flex;flex-direction:column;gap:.7rem;background:#fff;border:1px solid var(--line);border-top:5px solid var(--accent);border-radius:1rem;padding:1rem 1.15rem 1.2rem}
+.tone-0{--accent:#6c4a18;--wash:#fcf1dc}
+.tone-1{--accent:#15564b;--wash:#e8f3ec}
+.tone-2{--accent:#284e65;--wash:#e8f2f8}
+.tone-3{--accent:#794052;--wash:#f7e8ec}
+.choice h2{font-size:1.65rem}
+.choice .eyebrow{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;font-size:.875rem;color:var(--muted)}
+.choice .label{display:inline-block;color:var(--accent);font-weight:700}
+.choice .lead{white-space:pre-line}
+.choice dl{display:grid;gap:.45rem;margin:.15rem 0}
+.choice dl div{padding:.25rem 0}
+.choice dt{color:var(--accent);font-size:.875rem;font-weight:700}
+.choice dd{font-size:.95rem}
+.choice .open{display:block;margin-top:auto;background:var(--accent);color:white;border-radius:.65rem;padding:.65rem .7rem;text-align:center;font-weight:650;text-decoration:none}
+.choice .open:hover{text-decoration:underline}
+#compare{margin-top:2.3rem}
+#compare h2{font-size:clamp(1.6rem,4.5vw,2rem)}
+#compare>p{margin:.45rem 0 .85rem;color:var(--muted)}
+.table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:.8rem}
+table{width:100%;min-width:calc(5.1rem + var(--routes) * 6.15rem);table-layout:fixed;border-collapse:collapse;background:white;text-align:left;font-size:.96rem}
+thead th{background:var(--wash,#e9ede8);color:var(--accent,var(--ink));vertical-align:top;padding:.65rem .75rem}
+thead th:first-child{width:clamp(5.1rem,16%,9rem)}
+tbody tr>*{vertical-align:top;border-top:1px solid var(--line)}
+tbody th,td.empty{padding:.65rem .75rem}
+tbody tr.important th{background:#fbefdf}
+td a{display:block;padding:.65rem .75rem;color:var(--accent);text-decoration:none}
+td a:hover,td a:focus-visible{background:var(--wash);text-decoration:underline}
+td.empty{color:var(--muted);font-size:.875rem}
+td small,tbody th small{display:block;font-size:.875rem;font-weight:400;color:var(--muted)}
+td a:focus-visible{outline-offset:-3px}
+time span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.advance{display:none}
+.guide-help{margin-top:1.85rem;padding-top:1.2rem;border-top:1px solid var(--line)}
+.guide-help h2{font-size:1.3rem}
+.guide-help p{margin-top:.45rem;color:var(--muted)}
+.guide-help a{display:inline-block;padding:.35rem 0;margin-top:.2rem}
+@media(max-width:44rem){
+  body{font-size:16px}
+  header{padding:1.55rem 0 1.2rem}
+  table{min-width:0;font-size:.88rem}
+  thead th:first-child{width:4.1rem}
+  thead th,tbody th,td a,td.empty{padding:.55rem .4rem}
+  td small,tbody th small{font-size:.81rem}
+  td .theme:not(.short){display:none}
+  table.many{min-width:calc(4.1rem + var(--routes) * 6rem)}
+  .many-routes .advance{display:inline}
+}
+@media print{
+  body{background:white}
+  .table-wrap{overflow:visible}
+  table{min-width:0}
+  .choice,tr{break-inside:avoid}
+}

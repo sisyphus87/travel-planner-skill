@@ -298,3 +298,29 @@ body>main .note { color:#394d46; }
 .flat-guide .flat-meal, .flat-guide .zx-xhs { background:var(--accent-soft); }
 .flat-guide .zx-xhs h3, .flat-guide :is(.planb,.safety-card) p { margin:4px 0; }
 .flat-guide .w .flat-leg { color:var(--accent); border-left:3px solid var(--line-strong); padding-left:10px; }
+
+/* Shared stop notes and the script-free reading view. */
+.visit-note,.w .tl p.visit-note{padding:3px 0 3px 12px;margin:10px 0;border-inline-start:3px solid var(--rust);line-height:1.75;color:var(--ink);font-size:18px}
+.w .book-tip{margin:12px 0;padding:14px 16px;border-radius:14px;background:#fff0ef;overflow-wrap:anywhere}
+.w .tl .book-tip b{font-size:16px;color:#95233a}
+.w .book-tip small{font-size:15px;color:#684955}
+.flat-guide .w{overflow-wrap:anywhere}
+.flat-guide .sec h2{margin:0 0 12px}
+.flat-guide ul{padding-inline-start:1.4em;margin:8px 0;line-height:1.8}
+.flat-guide .flat-index,.flat-switch{display:flex;flex-wrap:wrap;gap:8px}
+.flat-switch{justify-content:space-between;margin-top:14px}
+.flat-index a,.flat-switch a,.comparison-back{display:inline-block;color:var(--accent);background:var(--accent-soft);font-size:16px;padding:9px 12px;border-radius:10px;text-decoration:none;font-weight:600}
+.flat-guide .flat-tasks{padding:12px 0;border-bottom:1px solid var(--line)}
+.comparison-back{margin-bottom:12px}
+.flat-guide>.comparison-back{margin:14px 12px 0}
+
+.day-effort,.stop-time{font-size:15px;color:var(--fg-muted);font-weight:500}
+.day-effort,.day-priority{margin:8px 0 14px;line-height:1.75}
+.day-priority{font-size:18px;color:var(--ink)}
+.time-row .stop-time{margin-right:auto}
+.next-leg-route small{display:block;font-size:15px;font-weight:450;line-height:1.6}
+.day-references{display:grid;gap:8px;margin-top:16px}
+.day-references a{color:var(--accent);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.day-switch{display:flex;gap:12px;margin-top:18px}
+.day-switch a{padding:10px 14px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.day-switch a[rel="next"]{margin-left:auto}

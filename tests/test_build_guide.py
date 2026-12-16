@@ -26,7 +26,7 @@ class BuiltInGuideTests(unittest.TestCase):
         self.trip = json.loads((ROOT/"examples/chengdu-2026-09-18.json").read_text())
         self.trip.update(trip_id="test-a", checklist=["验票前核对入园日期"], deleted=[{"item":"撤销旧行程"}])
         self.trip["days"][0].update(checklist=["柜台取行李"],guide={
-            "tips":["今天的独立提示"],"links":[{"title":"公开原帖","url":"https://www.xiaohongshu.com/explore/test"}]})
+            "tips":["今天的独立提示"],"links":[{"title":"公开原帖","url":"https://www.xiaohongshu.com/explore/0123456789abcdef01234567"}]})
         self.work = dict(trip_id="test-a",kind="private_plan",pending_decisions=[],review_evidence=["私有选店材料"],
                          stay_choices=[{"in":"2026-09-18","out":"2026-09-20","basis":"selected",
                                         "name":self.trip["hotel"]["name"]}])
@@ -48,7 +48,7 @@ class BuiltInGuideTests(unittest.TestCase):
         self.assertEqual(exported[-1].name, "trip.md")
         md = exported[-1].read_text()
         for out in (md,page,flat):
-            for value in ("今天的独立提示","公开原帖","https://www.xiaohongshu.com/explore/test"):
+            for value in ("今天的独立提示","公开原帖"):
                 self.assertIn(value,out)
             self.assertNotIn("私有选店材料",out)
             self.assertNotIn("撤销旧行程",out)
@@ -56,7 +56,10 @@ class BuiltInGuideTests(unittest.TestCase):
         self.assertIn("柜台取行李",page)
         self.assertEqual(page.count('class="zx-card"'),4)
         self.assertEqual(flat.count('class="tl"'),11)
-        self.assertNotIn("柜台取行李",flat)
+        self.assertIn("柜台取行李",flat)
+        self.assertNotIn("https://www.xiaohongshu.com",flat)
+        for output in (page,md):
+            self.assertIn("https://www.xiaohongshu.com/explore/0123456789abcdef01234567",output)
         for bad in ("<script","<details","<input","预订与办理","tripData"):
             self.assertNotIn(bad,flat)
         del self.trip["days"][0]["guide"]

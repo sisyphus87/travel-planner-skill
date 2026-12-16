@@ -38,6 +38,10 @@ function inspect({days, retired, staticPage}) {
   if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('手机页面横向溢出')
   if (all('.drawer-toggle,header.hero .summary').some(visible)) errors.push('浮球或封面摘要仍可见')
   if (staticPage && document.querySelector('script,details,input[type=checkbox]')) errors.push('展开版含脚本或折叠组件')
+  if (document.querySelector('a[href*="offline_flat.html"],a[href$=".offline.html"],.zx-xhs'))
+    errors.push('仍有展开版入口或日末攻略模块')
+  if (staticPage && (document.querySelector('a:not([href^="#"]),iframe,form,button') ||
+      all('a').some(a => !document.getElementById(a.hash.slice(1))))) errors.push('离线版含外链、在线组件或无效跳转')
   const cards = staticPage ? all('.card.day') : all('#day-panel .day-card')
   if (cards.length !== days.length) errors.push('每日卡片数量不符')
   if (retired.some(s => s && contains(document.querySelector('.zx-wrap'), s))) errors.push('清单残留撤销项')
@@ -67,19 +71,34 @@ function inspect({days, retired, staticPage}) {
         return fail('第' + (j+1) + '站名称、顺序或时刻不符')
       if (p.service_no && (!contains(row,p.service_no) || !contains(row,p.depart_time || p.time)))
         fail('时间线漏班次或发车时刻')
-      if (staticPage && !take(targets(all('a', row)),p)) fail('第' + (j+1) + '站导航缺失或坐标不符')
+      if (p.visit_tip && !contains(row,p.visit_tip)) fail('第'+(j+1)+'站游玩提示遗漏')
+      const reading = p.reading
+      const entry = row.querySelector(staticPage ? '.book-tip' : 'a[data-reading]')
+      if (Boolean(entry) !== Boolean(reading)) fail('精选笔记与站点不符')
+      if (reading && (!visible(entry) || !contains(entry,reading.label) || (staticPage
+        ? (!contains(entry,reading.title) || !contains(entry,reading.reason))
+        : (entry.getAttribute('href') !== 'xhsdiscover://item/'+reading.note_id ||
+           entry.dataset.reading !== String(p.idx) ||
+           Boolean(entry.querySelector('.x-count')) !== (reading.likes != null))))) fail('精选笔记内容不符')
+      if (p.site_only && row.querySelector('.poi-actions a[href^="https://uri.amap.com/"]'))
+        fail('现场站点不应提供地图定位')
+      if (!staticPage && !p.site_only) {
+        const url = row.querySelector('a[href^="https://uri.amap.com/marker?"]')?.href
+        const [x,y] = (url ? new URL(url).searchParams.get('position') : '').split(',').map(Number)
+        if (!take([[x,y]],p)) fail('第'+(j+1)+'站定位缺失或坐标不符')
+      }
     })
     const plans = [day.plan_b || []].flat()
     const shown = all(staticPage ? '.planb' : '.decision-card',card)
     if (plans.length !== shown.length || plans.some((p,k) =>
         !p.trigger || !p.alternative || !visible(shown[k]) || !contains(shown[k],p.trigger) ||
         !contains(shown[k],p.alternative) || !contains(shown[k],p.impact))) fail('Plan B 缺失或内容过期')
-    const guide = card.querySelector('.zx-xhs')
-    const notes = day.guide?.links || []
-    const links = guide ? all('a',guide) : []
-    if (notes.length !== links.length || notes.some((n,k) => !contains(links[k],n.title) ||
-        links[k].getAttribute('href') !== n.url)) fail('每日原帖链接与行程不符')
-    if ((day.guide?.tips || []).some(t => !contains(guide,t))) fail('每日攻略内容不符')
+    for (const item of day.guide?.links || []) {
+      if (!contains(card,item.title) || (!staticPage && !all('a',card).some(a =>
+        a.getAttribute('href') === item.url && contains(a,item.title)))) fail('原帖链接与行程不符')
+    }
+    if ((day.guide?.tips || []).some(t => !contains(card,t))) fail('每日攻略内容不符')
+    if (staticPage && (day.checklist || []).some(t => !contains(card, t))) fail('离线清单不符')
     if (staticPage && plans.some((p,k) => !contains(shown[k],p.route_note))) fail('展开版 Plan B 路线过期')
     if (!staticPage) {
       if (plans.some((p,k) => !contains(shown[k],p.route_note))) fail('Plan B 路线过期')
@@ -129,6 +148,7 @@ function inspectFood({trip, staticPage, retired}) {
     if (tag && ![...row.querySelectorAll('.when')].some(el => el.textContent === tag)) errors.push('美食餐次不符')
     if (day && !row.dataset.days.split(' ').includes(String(day))) errors.push('美食沿线日序缺失')
     const link = row.querySelector('a.fd-link')
+    if (staticPage) return
     if (!link) return errors.push('缺分店导航或搜索')
     if (Number.isFinite(entry.lng) && Number.isFinite(entry.lat)) {
       const url = new URL(link.href)
@@ -140,7 +160,10 @@ function inspectFood({trip, staticPage, retired}) {
   }
   for (const item of trip.food_guide || []) {
     if (item.name) checkStore(item, item.city.trim())
-    else if (![...(cityGroup(item.city.trim())?.querySelectorAll('.fd-extra a') || [])]
+    else if (staticPage) {
+      if (!cityGroup(item.city.trim())?.querySelector('.fd-extra')?.textContent.includes(item.dish.trim()))
+        errors.push('离线版缺少当地风味')
+    } else if (![...(cityGroup(item.city.trim())?.querySelectorAll('.fd-extra a') || [])]
       .some(a => new URL(a.href).searchParams.get('keyword') === item.dish.trim())) errors.push('缺按菜名搜店链接')
   }
   for (const d of trip.days) {
@@ -188,6 +211,7 @@ async function run() {
     for (const file of [interactive,flat].filter(Boolean)) {
       const staticPage = file === flat
       const page = await browser.newPage({offline:true,viewport:{width:390,height:844},colorScheme:'light'})
+      if (staticPage) page.on('request', r => {if (/^https?:/.test(r.url())) errors.add('离线版请求外部资源')})
       page.on('pageerror', () => errors.add('页面脚本报错'))
       await page.goto(pathToFileURL(resolve(file)).href)
       if (flat || await page.locator('#food-trigger').count()) {
@@ -229,16 +253,43 @@ async function run() {
             const tab = page.locator('.tab[data-day="'+days[0].day+'"]')
             await tab.scrollIntoViewIfNeeded({timeout:3000})
             await tab.click({timeout:3000})
-            const guide = page.locator('#day-panel .zx-xhs summary')
-            if (await guide.count()) {
-              await guide.first().click({timeout:3000})
-              if (!await page.locator('#day-panel .zx-xhs-body').first().isVisible()) errors.add('每日攻略无法展开')
+            if (new URL(page.url()).hash !== '#day-'+days[0].day) errors.add('换日深链未更新')
+            if (colorScheme === 'light') {
+              for (const poi of days[0].pois.filter(p => p.reading)) {
+                const trigger = page.locator('#day-panel [data-reading="'+poi.idx+'"]')
+                await trigger.click({timeout:3000})
+                const card = page.locator('#note-reader')
+                if (!await card.isVisible() || await card.locator('h2').textContent() !== poi.reading.title ||
+                    await card.locator('.note-reason').textContent() !== poi.reading.reason ||
+                    await card.locator('[data-app]').getAttribute('href') !== 'xhsdiscover://item/'+poi.reading.note_id)
+                  errors.add('原帖卡片无法打开或内容有误')
+                await card.locator('[data-dismiss]').click({timeout:3000})
+              }
             }
           }
           const report = await page.evaluate(inspect,{days,retired,staticPage})
           for (const msg of report.errors) errors.add((staticPage?'展开版 ':'交互版 ')+colorScheme+' '+msg)
           lowest = Math.min(lowest,report.lowest ?? Infinity)
         }
+      }
+      if (!staticPage && flat) {
+        const sample = trip.days.find(d => d.pois.some(p => p.reading)) || trip.days.at(-1)
+        const poi = sample.pois.find(p => p.reading)
+        const base = pathToFileURL(resolve(file)).href
+        await page.goto('about:blank')
+        await page.goto(base+(poi?'?note='+poi.idx:'')+'#day-'+sample.day)
+        if (await page.locator('#tabs .tab.active').getAttribute('data-day') !== String(sample.day) ||
+            (poi && await page.locator('#note-reader[open] h2').textContent({timeout:3000}) !== poi.reading.title))
+          errors.add('日期或笔记深链无法打开')
+        const simple = await browser.newPage({javaScriptEnabled:false,offline:true,viewport:{width:320,height:720}})
+        simple.on('request', r => {if (/^https?:/.test(r.url())) errors.add('禁用脚本后请求外部资源')})
+        await simple.goto(base+'#day-'+sample.day)
+        if (await simple.locator('.wrap').isVisible() || await simple.locator('.card.day:visible').count() !== trip.days.length ||
+            await simple.locator('.tl:visible').count() !== trip.days.reduce((n,d)=>n+d.pois.length,0) ||
+            !await simple.locator('#day-'+sample.day).isVisible() ||
+            await simple.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))
+          errors.add('禁用脚本时日程缺失或手机宽度溢出')
+        await simple.close()
       }
       await page.close()
     }

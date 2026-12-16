@@ -25,13 +25,14 @@ import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from pathlib import Path
 from urllib.parse import urlparse
 
 if __package__:
-    from .check_plan import check_journeys, minutes, weather_id
+    from .check_plan import check_journeys, minutes, weather_id, check_stays
     from .food_guide import food_index
 else:
-    from check_plan import check_journeys, minutes, weather_id
+    from check_plan import check_journeys, minutes, weather_id, check_stays
     from food_guide import food_index
 
 
@@ -877,14 +878,36 @@ def _first_poi_skips_morning(pois: list[Any], trip: dict[str, Any], day_num: int
     return bool(_DEPARTURE_NAME_RE.search(first.get("name") or ""))
 
 
-def check_v13(trip: dict[str, Any], days: list[dict[str, Any]]) -> dict[str, Any]:
-    """每天须含 酒店→首站 / 末站→酒店 的 transports（from_idx|to_idx=0 表示酒店）。
+def no_hotel_scope(trip, days, plan):
+    """Only an explicit local decision can exclude lodging on a multi-day trip."""
+    if not days or any(trip.get(k) for k in ("hotel", "hotels", "hotel_name")):
+        return False
+    for day in days:
+        if (day.get("hotel_name") or day.get("hotel") or day.get("hotels") or
+                any(0 in (t.get("from_idx"), t.get("to_idx")) for t in day.get("transports") or []) or
+                any(p.get("cat") in {"hotel", "酒店", "住宿"} or p.get("hotel_name")
+                    for p in day.get("pois") or [])):
+            return False
+    if len(days) == 1:
+        return True
+    if (not isinstance(plan, dict) or not isinstance(trip.get("trip_id"), str)
+            or not trip["trip_id"].strip() or trip["trip_id"] != plan.get("trip_id")):
+        return False
+    choices = plan.get("stay_choices")
+    if not isinstance(choices, list) or not choices or not all(
+            isinstance(c, dict) and c.get("basis") == "no_hotel" and not c.get("name") for c in choices):
+        return False
+    dates = [d.get("date") for d in days]
+    start = _as_date(dates[0])
+    return bool(start and all(d == (start + timedelta(days=i)).isoformat() for i, d in enumerate(dates))
+                and not check_stays(trip, plan, dates))
 
-    例外：首日首 POI 已是酒店则免早晨段；末日末站为机场/车站则免傍晚回酒店。
-    """
-    if len(days) == 1 and not trip.get("hotel") and not trip.get("hotels") and not any(
-            0 in (t.get("from_idx"), t.get("to_idx")) for t in days[0].get("transports", [])):
-        return {"id":"V13", "rule":"酒店早晚通勤", "status":"✅", "note":"一日游没有住宿或酒店接驳"}
+
+def check_v13(trip: dict[str, Any], days: list[dict[str, Any]], plan=None) -> dict[str, Any]:
+    """Check morning/evening transfers only when a hotel is in scope."""
+    if no_hotel_scope(trip, days, plan):
+        return {"id":"V13", "rule":"酒店早晚通勤", "status":"✅",
+                "note":"一日游无住宿" if len(days) == 1 else "私有计划已逐晚确认本次不安排酒店，未计入酒店接驳"}
     if not get_hotel_loc(trip):
         return {
             "id": "V13",
@@ -1365,7 +1388,14 @@ def main() -> int:
     if "V12" in selected:
         rules.append(check_v12(trip, as_of=as_of))
     if "V13" in selected:
-        rules.append(check_v13(trip, days))
+        plan = None
+        sidecar = Path(args.trip_json).with_suffix(".plan.json")
+        if len(days) > 1 and not trip.get("hotel") and sidecar.is_file() and not sidecar.is_symlink():
+            try:
+                plan = json.loads(sidecar.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                pass  # Missing or invalid evidence must never waive a transfer warning.
+        rules.append(check_v13(trip, days, plan))
 
     # 总结
     fail = sum(1 for r in rules if r["status"] == "❌")

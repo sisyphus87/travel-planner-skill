@@ -200,8 +200,7 @@ def catalogs(index, readme, site, slug, stamp, trip):
     url = site + slug + "/"
     tag = f' data-trip="{stamp}"' if stamp else ""
     entry = (f'<a class="card" href="./{slug}/"{tag}><div class="date">{span}</div>'
-             f'<div class="name">{title}</div></a>\n'
-             f'<a class="extra" href="./{slug}/offline_flat.html">{title} · 静态展开版 ↗</a>\n')
+             f'<div class="name">{title}</div></a>\n')
     row = f'| {first} | [{title_md}]({url}) | [打开静态版]({url}offline_flat.html) |\n'
     if not index:
         index = ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -231,6 +230,34 @@ def catalogs(index, readme, site, slug, stamp, trip):
             pos = len(lines)
     lines.insert(pos, row)
     return index, "".join(lines)
+
+
+def reading_codes(page, trip, base):
+    """Use only the confirmed Pages address. Never send a note ID to a QR service."""
+    try:
+        import qrcode
+    except ImportError:
+        print("未安装可选的 qrcode，保留原题、复制和 App 入口，略过扫码。", file=sys.stderr)
+        return page
+    parts = []
+    for day in trip["days"]:
+        for poi in day.get("pois", []):
+            if not poi.get("reading"):
+                continue
+            n, idx = int(day["day"]), int(poi["idx"])
+            code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=4)
+            code.add_data(f"{base}?note={idx}#day-{n}", optimize=0)
+            code.make(fit=True)
+            matrix = code.get_matrix()
+            width = len(matrix)
+            path = "".join(f"M{match.start()} {y}h{len(match[0])}v1H{match.start()}z"
+                           for y, row in enumerate(matrix)
+                           for match in re.finditer("1+", "".join("1" if bit else "0" for bit in row)))
+            parts.append(f'<template id="qr-d{n}-p{idx}"><svg viewBox="0 0 {width} {width}" role="img" '
+                         f'aria-label="扫码打开笔记卡片" shape-rendering="crispEdges">'
+                         f'<rect fill="white" width="{width}" height="{width}"/>'
+                         f'<path fill="#211b15" d="{path}"/></svg></template>')
+    return page.replace("<!-- READING_CODES -->", "".join(parts), 1)
 
 
 def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False):
@@ -267,16 +294,17 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
     names = {p.split("/")[0] for p in paths}
     slug, stamp = route(trip, index, names, requested)
     main, offline = slug + "/index.html", slug + "/offline_flat.html"
+    if "<!-- READING_CODES -->" in page:
+        page = reading_codes(page, trip, cfg["site"] + slug + "/")
+        check_pair(page, flat)
     if slug in names:
         previous = embedded(read(main))
         old_id = previous.get("trip_id")
         if ((old_id and old_id != trip.get("trip_id")) or
                 (not old_id and (not requested or previous["days"][0]["date"] != trip["days"][0]["date"]))):
             raise PublicationError("目录已属于其他行程，未覆盖")
-    # A pre-existing manually curated card does not need rewriting if this
-    # legacy pair and both links already match the published version.
-    already_linked = all(f'./{name}"' in index and f"({cfg['site']}{name})" in readme
-                         for name in (slug + "/", offline))
+    already_linked = (f'./{slug}/"' in index and f'./{offline}"' not in index and
+                      all(f"({cfg['site']}{name})" in readme for name in (slug + "/", offline)))
     stable = not stamp or f'data-trip="{stamp}"' in index
     if not (already_linked and stable and page == read(main) and flat == read(offline)):
         index, readme = catalogs(index, readme, cfg["site"], slug, stamp, trip)
@@ -368,7 +396,7 @@ def publish(cfg, page, flat, requested=None, dry_run=False):
         raise PublicationError(f"仓库已有提交 {sha[:12]}，Pages 尚未核实") from exc
     url = cfg["site"] + slug + "/"
     print("交互版", url)
-    print("静态展开版", url + "offline_flat.html")
+    print("离线备用下载", url + "offline_flat.html")
 
 
 def main():

@@ -1,0 +1,131 @@
+    #map {
+      padding: var(--sp-3) var(--sp-4);
+    }
+    .map-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(210px, 2fr);
+      gap: var(--sp-4);
+      align-items: start;
+    }
+    .map-provider, .map-footer, .map-key-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px 12px;
+    }
+    .map-provider > div { display: flex; flex-wrap: wrap; gap: 6px; }
+    .map-canvas {
+      height: 350px;
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      margin-top: 8px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg-soft);
+    }
+    .map-amap { width: 100%; height: 100%; }
+    #map [hidden] { display: none !important; }
+    .map-status, .map-settings, .map-footer { font-size: var(--fs-xs); }
+    .map-status { margin: 8px 0; color: var(--fg-muted); }
+    .map-footer { margin-top: 10px; align-items: start; }
+    .map-footer a, .map-settings summary { color: var(--accent); }
+    .map-settings[open] { width: 100%; }
+    .map-settings summary { cursor: pointer; }
+    .map-settings label { display: grid; gap: 4px; }
+    .map-settings input {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--fg);
+      background: var(--bg-elevated);
+      font: inherit;
+    }
+    .map-key-actions { justify-content: start; margin-top: 8px; }
+    .map-action, .map-station button {
+      font: inherit;
+      color: var(--accent);
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+    }
+    .map-action {
+      font-size: var(--fs-xs);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 4px 10px;
+      min-height: 36px;
+    }
+    .map-action:hover, .map-station button:hover { background: var(--bg-soft); }
+    .map-stations { margin: 0; padding: 0; list-style: none; min-width: 0; }
+    .map-station {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: stretch;
+      gap: 4px;
+      border-bottom: 1px solid var(--line);
+    }
+    .map-station button {
+      display: flex;
+      align-items: center;
+      justify-content: start;
+      min-width: 0;
+      min-height: 44px;
+      padding: 5px 4px;
+      border-radius: 8px;
+      text-align: left;
+    }
+    .map-station-name { gap: 8px; color: var(--fg) !important; overflow-wrap: anywhere; }
+    .map-station-name strong {
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      min-width: 25px;
+      min-height: 25px;
+      padding-inline: 3px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--fg);
+    }
+    .map-station-name[aria-pressed="true"] { font-weight: 700; }
+    .map-station-name[aria-pressed="true"] strong { background: var(--accent); color: white; }
+    .map-station-time { white-space: nowrap; font-variant-numeric: tabular-nums !important; }
+    .map-dot {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border: 2px solid white;
+      box-sizing: border-box;
+      border-radius: 50%;
+      background: var(--map-color, #384d56);
+      color: white;
+      box-shadow: 0 1px 5px #0005;
+      font: 700 13px/1 system-ui, sans-serif;
+    }
+    .map-dot.map-selected { outline: 3px solid var(--accent); outline-offset: 1px; }
+    .map-dot.map-shifted::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: var(--map-lead);
+      height: 1.5px;
+      background: var(--map-color, #384d56);
+      transform-origin: left center;
+      transform: rotate(var(--map-angle)) translateX(14px);
+      pointer-events: none;
+    }
+    .map-canvas .map-dot, .map-canvas .amap-marker, .map-canvas .leaflet-marker-icon {
+      transition-property: none !important;
+    }
+    .map-canvas .leaflet-control-attribution { max-width: 100%; }
+    #day-panel [data-slot-id] { scroll-margin-top: 110px; }
+    @media (max-width: 700px) {
+      .map-layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .map-canvas { height: 280px; }
+    }

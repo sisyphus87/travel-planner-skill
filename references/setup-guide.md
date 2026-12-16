@@ -62,7 +62,7 @@ Playwright 是一种浏览工具，不是 travel-planner 的强制依赖。美�
 
 ## HTML 地图 Key
 
-浏览器地图使用高德 Web Key，与服务端 REST/MCP Key 可能不是同一类型。用户在渲染页面内输入，Key 只保存在该浏览器的 `localStorage`。不要把 Key 拼进 URL。
+浏览器地图使用高德 Web Key，与服务端 REST/MCP Key 可能不是同一类型。用户在渲染页面内输入，Key 只保存在该浏览器的 `localStorage`。JS 安全密钥如需填写只保存在标签页会话，可在地图设置清除。不要把 Key 放入分享网址、公开文件或行程数据。
 
 ## GitHub 发布
 

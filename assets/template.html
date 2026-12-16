@@ -707,45 +707,7 @@
       overflow: hidden;
       min-height: 0;
     }
-    #map {
-      width: 100%;
-      height: 460px;
-      border: none;
-      border-radius: 0;
-      overflow: hidden;
-      touch-action: pan-x pan-y;
-    }
-    @media (max-width: 600px) {
-      #map { height: 320px; }
-    }
-    .map-fallback {
-      padding: 40px 20px;
-      text-align: center;
-      background: var(--bg-elevated);
-      border: 1px dashed var(--line);
-      border-radius: var(--radius);
-      color: var(--fg-muted);
-    }
-    .map-fallback p { margin: 4px 0; }
-    .map-fallback .hint { font-size: 12px; }
-    .map-key-form { display: flex; gap: 8px; margin-top: 12px; }
-    .map-key-form input {
-      min-width: 0;
-      flex: 1;
-      padding: 9px 10px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: var(--paper);
-      color: var(--ink);
-    }
-    .map-key-form button {
-      border: 0;
-      border-radius: 8px;
-      padding: 9px 12px;
-      background: var(--accent);
-      color: #fff;
-      cursor: pointer;
-    }
+    /* MAP_STYLE */
 
     /* ===== Day Card ===== */
     .day-card {
@@ -1296,6 +1258,7 @@
     .wx .wx-alert,.wx .wx-caution { background:#fff4df; color:#803516; border-radius:8px; padding:8px 12px; }
     .wx .wx-alert summary { font-size:17px; text-wrap:balance; }
   </style>
+  <style>/* READING_STYLE */</style>
   <link rel="stylesheet" href="guide.css">
 </head>
 <body>
@@ -1307,6 +1270,7 @@
     <!-- scripts/validate.py 是渲染前的权威校验入口；此隐藏节点预留给未来的页内报告。 -->
     <div id="validation-banner" role="status" aria-live="polite" hidden></div>
 
+    <!-- COMPARISON_BACK -->
     <header class="hero">
       <h1>{{TRIP_NAME}}</h1>
       <p class="meta">{{DATE_RANGE}} · {{N_DAYS}} · {{CITY}}</p>
@@ -1329,8 +1293,8 @@
 
       <section class="map-section" id="map-section">
         <button type="button" class="map-section-toggle" id="map-section-toggle" aria-expanded="true" aria-controls="map-panel">
-          <span class="map-section-title">地图</span>
-          <span class="map-section-hint">景点序号 · 酒店</span>
+          <span class="map-section-title">行程地图</span>
+          <span class="map-section-hint"></span>
           <span class="map-section-chevron" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="6 9 12 15 18 9"></polyline>
@@ -1459,7 +1423,7 @@
   </aside>
 
   <!-- ====== scripts/render_html.py 在这里注入已校验的 tripData ======
-       window.AMAP_KEY：高德 Web (JS) API Key（空字符串则地图降级为文字版）
+       window.AMAP_KEY：高德 Web (JS) API Key（无 Key 时提供街道底图或离线站点）
        window.tripData：完整行程数据
        可选字段 trip_center：[lng, lat] —— 多城行程的整体中心点（用于初始化地图视野），
                      缺省取首日区域或本次首个有效坐标
@@ -1499,8 +1463,6 @@
     'use strict';
     (function() {
       const D = window.tripData;
-      let map = null;
-      let mapLayers = [];
       let currentDay = 1;
       let lastFocused = null;  // 用于关闭抽屉时恢复 focus
       const DESKTOP_MQ = window.matchMedia('(min-width: 900px)');
@@ -1584,7 +1546,7 @@
 
       function poiCoords(p) {
         if (!p) return null;
-        const lng = p.lng ?? (Array.isArray(p.location) ? p.location[0] : null);
+        const lng = p.lng ?? p.lon ?? (Array.isArray(p.location) ? p.location[0] : null);
         const lat = p.lat ?? (Array.isArray(p.location) ? p.location[1] : null);
         if (lng == null || lat == null) return null;
         return { lng, lat };
@@ -1983,6 +1945,9 @@
         let matchedMeal = null;
         const matchedMealType = (pendingMeals || []).find(type => {
           if (mealsUsed[type]) return false;
+          const main = day.meals?.[type]?.main;
+          const anchor = main?.poi_idx ?? main?.anchor_idx;
+          if (anchor != null) return anchor === poi.idx;
           const t = parseTimeStr(poi.time);
           if (type === 'breakfast') return t < 11 * 60;
           if (type === 'lunch') return t >= 11 * 60 && t < 15 * 60;
@@ -2465,6 +2430,8 @@
       // ===== Hotel =====
       function renderHotel() {
         const h = D.hotel || {};
+        document.getElementById('hotel-card').closest('section').hidden = !h.name;
+        document.getElementById('hotel-links').hidden = !h.amap_uri;
         if (h.commute && h.commute.length) {
           const items = h.commute.map(c =>
             `<li>Day ${esc(c.day)} ${esc(c.region)}：${esc(c.mode)} ${esc(c.duration_min)} 分钟</li>`
@@ -2497,8 +2464,7 @@
         ).join('');
         tabsEl.querySelectorAll('.tab').forEach(tab => {
           tab.addEventListener('click', () => {
-            currentDay = parseInt(tab.dataset.day);
-            showDay(currentDay);
+            showDay(Number(tab.dataset.day));
             tab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
           });
         });
@@ -2595,12 +2561,14 @@
         const navUrl2 = isAmapNaviUrl(transport.links && transport.links.amap_navi)
           ? transport.links.amap_navi
           : buildAmapNaviUrl(fromPoint, toPoint, transport.mode);
-        const navLink = navUrl2
+        const navLink = !transport.on_site && !fromPoint.site_only && !toPoint.site_only && navUrl2
           ? `<a class="next-leg-nav" href="${esc(navUrl2)}" target="_blank" rel="noopener">📍导航</a>`
           : '';
         const cls = legClass || 'next-leg';
         return `<div class="${cls}" aria-label="${esc(routeLabel)}">
-          <span class="next-leg-route">${esc(routeLabel)}</span>
+          <span class="next-leg-route">${esc(routeLabel)}
+            ${transport.description || transport.duration_min ? `<small>${esc(transport.description || ('约 ' + transport.duration_min + ' 分钟'))}</small>` : ''}
+          </span>
           ${navLink}
         </div>`;
       }
@@ -2852,16 +2820,9 @@
             nextLegHtml = renderTransportLegHtml(nextTransport, fromPoint, toPoint, d, 'next-leg');
           }
 
-          // meal-leg（绑定到匹配时段的第一个 POI）
+          // The budget and the meal card must refer to the same stop.
           let mealLegHtml = '';
-          const matchedMealType = pendingMeals.find(type => {
-            if (mealsUsed[type]) return false;
-            const t = parseTimeStr(p.time);
-            if (type === 'breakfast') return t < 11 * 60;
-            if (type === 'lunch') return t >= 11 * 60 && t < 15 * 60;
-            if (type === 'dinner') return t >= 17 * 60;
-            return false;
-          });
+          const matchedMealType = ctx.matchedMealType;
           if (matchedMealType) {
             const m = d.meals[matchedMealType];
             mealsUsed[matchedMealType] = true;
@@ -2882,14 +2843,17 @@
               <div class="time-block-main">
                 <div class="time-row">
                   <time>${esc(p.time)}</time>
+                  ${p.duration_min ? `<span class="stop-time">${esc(p.duration_min)} 分钟</span>` : ''}
                   ${costUi.pillHtml}
                 </div>
                 <div class="place">
                   <h4><span class="slot-num">${esc(slotNum)}.</span>${esc(p.name)} <span class="cat ${esc(p.cat)}">${esc(p.cat)}</span>${ws}</h4>
                   ${p.service_no ? `<p class="note service">${esc(p.service_no)} · ${esc(p.depart_time || p.time)} ${p.next_mode === 'flight' ? '起飞' : '发车'}</p>` : ''}
                   ${note}${why}
-                  ${nextLegHtml}
+                  ${document.getElementById('guide-' + slotId)?.innerHTML || ''}
+                  ${timeActions(p)}
                   ${mealLegHtml}
+                  ${nextLegHtml}
                 </div>
               </div>
               ${costUi.marginHtml}
@@ -2942,16 +2906,22 @@
               </div>
             </header>
             <p class="theme">${esc(d.theme || '')}</p>
+            ${document.getElementById('context-' + d.day)?.innerHTML || ''}
             ${D.weather_endpoint ? `<section id="wx-live" class="wx" aria-label="行程天气">
               <div class="wx-top"><b>行程天气</b><span class="wx-stamp" role="status"></span><button type="button">刷新</button></div>
               <div class="wx-body"></div>
               <a href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">中央气象台 · 预警查询 ↗</a></section>` :
               (d.weather || D.weather_plan ? '<a class="wx-static" href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">天气为计划记录 · 查看中央气象台预警 ↗</a>' : '')}
+            ${document.getElementById('guide-' + d.day)?.innerHTML || ''}
             <ol class="timeline">${morningLegHtml}${finalPoiItems}</ol>
             ${wsTag}
             ${planBHtml}
             ${daySafetyHtml}
-            ${document.getElementById('guide-' + d.day)?.innerHTML || ''}
+            ${document.getElementById('sources-' + d.day)?.innerHTML || ''}
+            <nav class="day-switch" aria-label="切换日程">
+              ${dayIdx > 1 ? `<a rel="prev" href="#day-${dayIdx-1}">← 上一天</a>` : ''}
+              ${dayIdx < D.days.length ? `<a rel="next" href="#day-${dayIdx+1}">下一天 →</a>` : ''}
+            </nav>
           </article>`;
         bindUserBudgetInputs();
         bindCostMarginInteractions();
@@ -3069,187 +3039,22 @@
         }
       }
 
-      // ===== 地图（仅 POI 序号 + 酒店锚点；路线导航交给高德 App）=====
-      function clearMap() {
-        mapLayers.forEach(l => { try { map.remove(l); } catch(e) {} });
-        mapLayers = [];
-      }
-
-      function updateMap(dayIdx) {
-        if (!map) return;
-        const d = D.days[dayIdx - 1];
-        if (!d) return;
-        clearMap();
-
-        if (d.center) {
-          map.setZoomAndCenter(d.zoom || 14, d.center);
-        }
-
-        // 酒店 marker（每日都画，方便看锚点位置）
-        if (D.hotel && D.hotel.lng && D.hotel.lat) {
-          const hotelMarker = new AMap.Marker({
-            position: [D.hotel.lng, D.hotel.lat],
-            anchor: 'center',
-            offset: new AMap.Pixel(-18, -18),
-            content: `<div style="
-              background:#ff7a55;color:white;
-              width:36px;height:36px;
-              border-radius:8px;
-              display:flex;align-items:center;justify-content:center;
-              font-size:20px;
-              border:3px solid white;
-              box-shadow:0 3px 6px rgba(0,0,0,0.4);
-            ">🏨</div>`,
-            title: D.hotel.name || '酒店',
-            zIndex: 200
-          });
-          hotelMarker.on('click', () => {
-            const info = `<div style="padding:8px;max-width:240px;font-size:13px">
-              <strong>🏨 ${esc(D.hotel.name || '酒店')}</strong><br>
-              <span style="color:#888">${esc(D.hotel.address || '')}</span>
-              ${D.hotel.price ? `<p style="margin:6px 0;color:#666">${esc(D.hotel.price.min)}-${esc(D.hotel.price.max)} ${esc(D.hotel.price.currency || 'CNY')}/晚</p>` : ''}
-              ${D.hotel.why ? `<p style="margin:6px 0;color:#666">${esc(D.hotel.why)}</p>` : ''}
-            </div>`;
-            new AMap.InfoWindow({ content: info, offset: new AMap.Pixel(0, -36) })
-              .open(map, hotelMarker.getPosition());
-          });
-          map.add(hotelMarker);
-          mapLayers.push(hotelMarker);
-        }
-
-        (d.pois || []).forEach((p, i) => {
-          const color = CAT_COLORS[p.cat] || '#333';
-          const marker = new AMap.Marker({
-            position: [p.lng, p.lat],
-            anchor: 'center',
-            offset: new AMap.Pixel(-14, -14),
-            content: `<div style="
-              background:${color};color:white;
-              width:28px;height:28px;
-              border-radius:50%;
-              display:flex;align-items:center;justify-content:center;
-              font-weight:600;font-size:14px;
-              border:2px solid white;
-              box-shadow:0 2px 4px rgba(0,0,0,0.4);
-              font-family:system-ui;
-            ">${esc(p.idx != null ? p.idx : i + 1)}</div>`,
-            title: p.name,
-            zIndex: 100 + i
-          });
-          marker.on('click', () => {
-            const info = `<div style="padding:8px;max-width:220px;font-size:13px">
-              <strong>${esc(p.time)} ${esc(p.name)}</strong><br>
-              <span style="color:#888">${esc(p.cat)} · ${esc(p.duration_min || '?')} 分钟</span>
-              ${p.note ? `<p style="margin:6px 0;color:#666">${esc(p.note)}</p>` : ''}
-            </div>`;
-            new AMap.InfoWindow({ content: info, offset: new AMap.Pixel(0, -32) })
-              .open(map, marker.getPosition());
-          });
-          map.add(marker);
-          mapLayers.push(marker);
-        });
-
-        if (!d.center && d.pois && d.pois.length) {
-          map.setFitView();
-        }
-      }
-
-      function setMapCollapsed(collapsed) {
-        const section = document.getElementById('map-section');
-        const btn = document.getElementById('map-section-toggle');
-        if (!section || !btn) return;
-        section.classList.toggle('is-collapsed', collapsed);
-        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        try {
-          localStorage.setItem(`${tripSlug()}_map_collapsed`, collapsed ? '1' : '0');
-        } catch (e) { /* ignore */ }
-        if (!collapsed && map) {
-          const delay = 380;
-          setTimeout(() => {
-            try {
-              map.getSize();
-              updateMap(currentDay);
-            } catch (e) { /* ignore */ }
-          }, delay);
-        }
-      }
-
-      function initMapCollapse() {
-        const btn = document.getElementById('map-section-toggle');
-        if (!btn) return;
-        let collapsed = false;
-        try {
-          collapsed = localStorage.getItem(`${tripSlug()}_map_collapsed`) === '1';
-        } catch (e) { /* ignore */ }
-        setMapCollapsed(collapsed);
-        btn.addEventListener('click', () => {
-          const section = document.getElementById('map-section');
-          setMapCollapsed(section.classList.contains('is-collapsed') ? false : true);
-        });
-      }
-
-      function initMap() {
-        if (!window.AMAP_KEY) {
-          document.getElementById('map').style.display = 'none';
-          const fb = document.createElement('div');
-          fb.className = 'map-fallback';
-          fb.innerHTML = `<p>⚠️ 未配置高德 Web API Key</p>
-            <p class="hint">Key 只保存在当前设备，不会写入 URL、HTML 或公开仓库。</p>
-            <form class="map-key-form" id="map-key-form">
-              <input id="map-key-input" type="password" autocomplete="off" placeholder="粘贴高德 Web Key" aria-label="高德 Web Key">
-              <button type="submit">保存并加载地图</button>
-            </form>`;
-          const panel = document.getElementById('map-panel');
-          const inner = panel && panel.querySelector('.map-panel-inner');
-          (inner || panel || document.querySelector('.map-section')).appendChild(fb);
-          document.getElementById('map-key-form').addEventListener('submit', event => {
-            event.preventDefault();
-            const key = document.getElementById('map-key-input').value.trim();
-            if (!key) return;
-            try { localStorage.setItem('amap_web_key', key); } catch (e) { return; }
-            location.reload();
-          });
-          return;
-        }
-        const script = document.createElement('script');
-        script.src = `https://webapi.amap.com/maps?v=2.0&key=${window.AMAP_KEY}&plugin=AMap.Marker,AMap.InfoWindow`;
-        script.onload = () => {
-          const center = [D.trip_center, ...D.days.map(d => d.center),
-            ...D.days.flatMap(d => d.pois.map(p => {
-              const pt = poiCoords(p);
-              return pt && [pt.lng, pt.lat];
-            }))].find(c => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) &&
-              Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90 && (c[0] || c[1]));
-          if (!center) {
-            document.getElementById('map').textContent = '本次行程暂无有效地图坐标';
-            return;
-          }
-          map = new AMap.Map('map', {
-            zoom: 11, center,
-            viewMode: '2D',
-            mapStyle: 'amap://styles/normal'
-          });
-          setTimeout(() => map.getSize(), 100);
-          window.addEventListener('resize', () => { try { map.getSize(); } catch(e) {} });
-          updateMap(currentDay);
-        };
-        script.onerror = () => {
-          document.getElementById('map').style.display = 'none';
-          const fb = document.createElement('div');
-          fb.className = 'map-fallback';
-          fb.innerHTML = `<p>❌ 高德地图加载失败</p>
-            <p class="hint">请检查当前设备保存的高德 Web Key 和域名白名单。</p>`;
-          const panel = document.getElementById('map-panel');
-          const inner = panel && panel.querySelector('.map-panel-inner');
-          (inner || panel || document.querySelector('.map-section')).appendChild(fb);
-        };
-        document.head.appendChild(script);
-      }
+      /* MAP_MODULE */
 
       let updateFoodDay;
+      /* READING_MODULE */
       /* FOOD_MODULE */
 
-      function showDay(dayIdx) {
+      function linkedDay() {
+        const match = /^#day-([1-9][0-9]*)$/.exec(location.hash);
+        return match && Number(match[1]) <= D.days.length ? Number(match[1]) : 1;
+      }
+
+      function showDay(dayIdx, fromLink = false) {
+        currentDay = dayIdx;
+        if (!fromLink) {
+          try { history.replaceState(history.state, '', '#day-' + dayIdx); } catch (_) {}
+        }
         document.querySelectorAll('.tab').forEach(t => {
           const isActive = parseInt(t.dataset.day) === dayIdx;
           t.classList.toggle('active', isActive);
@@ -3596,7 +3401,19 @@
         renderTabs();
         initDrawerLayout();
         initMapCollapse();
-        showDay(1);
+        function followDay() {
+          showDay(linkedDay(), true);
+          const active = document.querySelector('#tabs .tab.active');
+          if (active) active.parentElement.scrollLeft = active.offsetLeft - active.parentElement.clientWidth/2 + active.offsetWidth/2;
+        }
+        followDay();
+        setupNotes();
+        window.addEventListener('hashchange', () => {
+          if (!location.hash || location.hash.startsWith('#day-')) {
+            followDay();
+            document.getElementById('tabs').scrollIntoView({block:'start'});
+          }
+        });
         initMap();
       }
 
@@ -3607,5 +3424,9 @@
       }
     })();
   </script>
+  <noscript>
+    <style>body > :not(noscript){display:none!important}noscript{display:block}</style>
+    <div class="flat-guide"><!-- COMPARISON_BACK --><!-- NO_SCRIPT_GUIDE --></div>
+  </noscript>
 </body>
 </html>
