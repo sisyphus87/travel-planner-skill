@@ -33,3 +33,13 @@ bound-account
 chrome-profile/
 service.lock
 **/xhs/state.json
+
+# Personal exports from the preparation page and ledger
+*.review.json
+*.feedback.json
+行前反馈-*.json
+旅行设备备份-*.json
+旅行账本-*.csv
+行前待办-*.ics
+旅行路书-*.html
+行前准备-*.html

@@ -1,9 +1,10 @@
-"""Derive public checklist entries only from the current trip."""
+"""A daily list for advance purchases/reservations and exceptional gear only."""
 from __future__ import annotations
 
 from hashlib import sha256
 from html import escape
 import json
+import re
 
 from render_guides import texts
 
@@ -13,6 +14,8 @@ def digest(value):
 
 
 def trip_key(trip):
+    if trip.get("trip_id") and trip.get("edition"):
+        return "tp3_" + digest(trip["trip_id"])
     identity = [trip.get(k) for k in ("trip_id", "trip_name", "city", "date_range", "party_size")]
     if not trip.get("trip_id"):
         identity.append([(d.get("date"), d.get("region"), [p.get("name") for p in d.get("pois", [])])
@@ -20,53 +23,66 @@ def trip_key(trip):
     return "tp2_" + digest(identity)
 
 
-def checklist(trip, *, include_stops=True):
-    before = texts(trip.get("checklist"), "checklist")
-    days = trip.get("days") or []
-    actions = {d["day"]: texts(d.get("checklist"), "每日 checklist") for d in days}
+def day_options(day):
+    return [day, *day.get("variants", [])]
+
+
+def all_days(trip):
+    return [opt for d in trip.get("days", []) for opt in day_options(d)]
+
+
+def variant_suffix(day):
+    return "-" + day["variant_id"] if day.get("variant_id") else ""
+
+
+def actions(trip, day):
+    items = []
+    for field, label in (("reservations", "预订"), ("carry", "随身")):
+        for item in texts(day.get(field), field):
+            items.append(label + " · " + item)
+    # Do not infer tasks from a stop, ticket inspection, meals or a journey time.
+    if not trip.get("edition"):
+        for item in texts(day.get("checklist"), "每日 checklist"):
+            if re.match(r"^(?:提前)?(?:预约|预订|预定|买票|购票|抢票|携带|带上|随身带)", item):
+                items.append(item)
     for b in trip.get("prebook") or []:
-        name = b.get("item") or b.get("title")
-        if not name or b.get("status") == "not_required":
+        if (b.get("day") != day["day"] or b.get("status") not in {"not_booked", "pending"}
+                or b.get("variant_id", day.get("variant_id")) != day.get("variant_id")):
             continue
-        deadline = b.get("deadline", "")
-        when = f" · {deadline}" if deadline else ""
-        if b.get("status") != "booked":
-            before.append(f"确认办理 · {name}{when}")
-        elif b.get("id_required"):
-            before.append(f"核对乘车或入场证件 · {name}")
-        if b.get("day") in actions and ("⏰" in deadline or not b.get("legs")):
-            actions[b["day"]].append(f"{name}{when}" if "⏰" in deadline else f"核对安排 · {name}")
-    for r in trip.get("rechecks") or []:
-        if r.get("item") and r.get("recheck_at"):
-            before.append(f'{str(r["recheck_at"])[:10]} 复核 · {r["item"]}')
-    if not before and days:
-        before.append("核对出发安排 · " + str(days[0].get("date", "")))
-    yield "行前", "出发准备", "", list(dict.fromkeys(before))
-    for d in days:
-        items = list(actions[d["day"]])
-        for p in d.get("pois", []) if include_stops else []:
-            label = f'{p.get("time","")}  {p.get("name","")}'.strip()
-            if p.get("service_no"):
-                verb = "起飞" if p.get("next_mode") == "flight" else "发车"
-                label += f' · {p["service_no"]} {p.get("depart_time") or p.get("time")} {verb}'
-            if label:
-                items.append(label)
-        yield f'D{d["day"]}', d.get("date", ""), d.get("theme") or d.get("region", ""), list(dict.fromkeys(items))
+        name = b.get("item") or b.get("title")
+        if name and (b.get("deadline") or b.get("advance_required")):
+            items.append("预订 · "+name+(" · "+b["deadline"] if b.get("deadline") else ""))
+    return list(dict.fromkeys(items))
+
+
+def checklist(trip, *, include_stops=False):
+    """Retain the keyword for callers. Stop labels belong only on the timeline."""
+    for d in all_days(trip):
+        items = actions(trip, d)
+        if items:
+            yield (f'D{d["day"]}'+variant_suffix(d), d.get("date", ""),
+                   d.get("variant_label") or d.get("theme") or d.get("region", ""), items)
 
 
 def render_checklist(trip):
-    if not trip.get("days"):
-        return ""
     cards = []
+    by_day = {(str(d["day"]), d.get("variant_id", "")): d for d in all_days(trip)}
     for i, (badge, title, theme, items) in enumerate(checklist(trip)):
+        day, _, variant = badge[1:].partition("-")
+        date_info = by_day.get((day, variant), {})
+        bindings = dict(zip(("预订 · "+s.strip() for s in date_info.get("reservations", [])),
+                            date_info.get("reservation_groups", [])))
         entries = "".join(
-            f'<label class="zx-item"><input type="checkbox" data-key="{digest([badge,title,s])}">'
+            f'<label class="zx-item"><input type="checkbox" data-key="{digest([title,variant,s])}" '
+            f'data-booking="{escape(" ".join(bindings.get(s, [])))}">'
             f'<span class="zx-tx">{escape(s)}</span></label>' for s in items)
-        cards.append(f"""<section class="zx-card">
+        cards.append(f"""<section class="zx-card" data-day="{escape(day)}" data-variant="{escape(variant)}">
           <button type="button" class="zx-head" aria-expanded="false" aria-controls="zx-body-{i}">
-            <span class="zx-badge">{badge}</span><span class="zx-date">{escape(title)}</span>
+            <span class="zx-badge">{escape(badge)}</span><span class="zx-date">{escape(title)}</span>
             <span class="zx-theme">{escape(theme)}</span><span class="zx-prog"></span><span class="zx-arrow">⌄</span>
           </button><div class="zx-body" id="zx-body-{i}" hidden>{entries}</div></section>""")
+    if not cards:
+        return ""
     return f"""<section class="zx-wrap" id="zx-checklist">
       <button type="button" class="zx-master" aria-controls="zx-inner" aria-expanded="false">
         <strong>每日行动清单</strong><span class="zx-mbar"><i></i></span>

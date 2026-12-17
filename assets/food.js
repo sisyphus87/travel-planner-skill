@@ -82,7 +82,7 @@ updateFoodDay = (() => {
       get('fd-close').textContent = '收起美食 ↑';
     }
     kind.selectedIndex = 0;
-    for (const meal of document.querySelectorAll('#day-panel .meal-leg')) {
+    if (!day.hidden) for (const meal of document.querySelectorAll('#day-panel .meal-leg')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'fd-switch';

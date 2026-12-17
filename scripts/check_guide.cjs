@@ -98,7 +98,15 @@ function inspect({days, retired, staticPage}) {
         a.getAttribute('href') === item.url && contains(a,item.title)))) fail('原帖链接与行程不符')
     }
     if ((day.guide?.tips || []).some(t => !contains(card,t))) fail('每日攻略内容不符')
-    if (staticPage && (day.checklist || []).some(t => !contains(card, t))) fail('离线清单不符')
+    const tasks=[...(day.reservations||[]),...(day.carry||[])]
+    if (staticPage && tasks.some(t=>!contains(card.querySelector('.flat-tasks'),t))) fail('离线清单不符')
+    if (staticPage && day.variant_label && !contains(card.querySelector('.chip'),day.variant_label)) fail('离线方案标识缺失')
+    if (!staticPage && day.variant_id && document.querySelector('#variant-picker [aria-pressed=true]')?.dataset.variant!==day.variant_id)
+      fail('日方案按钮未联动')
+    if (!staticPage && tasks.length){
+      const active=document.querySelector('.zx-card[data-day="'+day.day+'"]:not([hidden])')
+      if (!active || tasks.some(t=>!contains(active,t)))fail('当日清单未联动')
+    }
     if (staticPage && plans.some((p,k) => !contains(shown[k],p.route_note))) fail('展开版 Plan B 路线过期')
     if (!staticPage) {
       if (plans.some((p,k) => !contains(shown[k],p.route_note))) fail('Plan B 路线过期')
@@ -202,6 +210,7 @@ async function run() {
   }
   if (!interactive) throw Error('用法 node scripts/check_guide.cjs trip.json trip.html [offline_flat.html]')
   const trip = JSON.parse(readFileSync(tripPath,'utf8'))
+  const options=trip.days.flatMap(d=>[d,...(d.variants||[])])
   const plan = tripPath.replace(/\.json$/,'.plan.json')
   const retired = existsSync(plan) ? JSON.parse(readFileSync(plan,'utf8')).retired_names || [] : []
   const browser = await chromium.launch({executablePath,headless:true})
@@ -219,21 +228,16 @@ async function run() {
         for (const msg of issues) errors.add((staticPage ? '展开版 ' : '交互版 ') + msg)
       }
       if (!staticPage && flat) {
-        if (await page.locator('.zx-card').count() < trip.days.length+1) errors.add('缺行前或每日行动清单')
-        const cards = page.locator('.zx-card')
-        for (const [i, entries] of [trip.checklist, ...trip.days.map(d=>d.checklist)].entries()) {
-          if (entries?.length && await cards.count() > i) {
-            const content = await cards.nth(i).textContent()
-            if (entries.some(s => !content.includes(s.trim()))) errors.add('清单缺少本次行动项')
-          }
-        }
+        const expected=options.filter(d=>d.carry?.length||d.reservations?.length)
+        if(await page.locator('.zx-card').count()<expected.length)errors.add('缺每日预约或特别携带项')
+        if (await page.locator('.zx-card:not([hidden])').count()) {
         const toggle = page.locator('.zx-master')
-        const box = page.locator('.zx-wrap input[type=checkbox]').first()
+        const box = page.locator('.zx-card:not([hidden]) input[type=checkbox]').first()
         if (!await toggle.count() || !await box.count()) errors.add('交互成品缺可折叠行动清单')
         else {
           if (await toggle.getAttribute('aria-expanded') !== 'false') errors.add('清单未默认收起')
           await toggle.press('Enter')
-          const head = page.locator('.zx-card .zx-head').first()
+          const head = page.locator('.zx-card:not([hidden]) .zx-head').first()
           if (!await head.isVisible()) errors.add('清单无法展开')
           else {
             if (!await box.isVisible()) await head.click({timeout:3000})
@@ -245,15 +249,20 @@ async function run() {
             if (!await head.isVisible() || !await box.isChecked()) errors.add('清单未记住勾选或展开状态')
           }
         }
+        }
       }
       for (const colorScheme of ['light','dark']) {
         await page.emulateMedia({colorScheme})
-        for (const days of staticPage ? [trip.days] : trip.days.map(d => [d])) {
+        for (const days of staticPage ? [options] : options.map(d => [d])) {
           if (!staticPage) {
             const tab = page.locator('.tab[data-day="'+days[0].day+'"]')
             await tab.scrollIntoViewIfNeeded({timeout:3000})
             await tab.click({timeout:3000})
             if (new URL(page.url()).hash !== '#day-'+days[0].day) errors.add('换日深链未更新')
+            if (days[0].variant_id) {
+              const button=page.locator('#variant-picker [data-variant="'+days[0].variant_id+'"]')
+              await button.click({timeout:3000})
+            }
             if (colorScheme === 'light') {
               for (const poi of days[0].pois.filter(p => p.reading)) {
                 const trigger = page.locator('#day-panel [data-reading="'+poi.idx+'"]')
@@ -277,25 +286,31 @@ async function run() {
         const poi = sample.pois.find(p => p.reading)
         const base = pathToFileURL(resolve(file)).href
         await page.goto('about:blank')
-        await page.goto(base+(poi?'?note='+poi.idx:'')+'#day-'+sample.day)
+        await page.goto(base+(poi?'?note='+poi.idx+(sample.variant_id?'&variant='+sample.variant_id:''):'')+'#day-'+sample.day)
         if (await page.locator('#tabs .tab.active').getAttribute('data-day') !== String(sample.day) ||
             (poi && await page.locator('#note-reader[open] h2').textContent({timeout:3000}) !== poi.reading.title))
           errors.add('日期或笔记深链无法打开')
         const simple = await browser.newPage({javaScriptEnabled:false,offline:true,viewport:{width:320,height:720}})
         simple.on('request', r => {if (/^https?:/.test(r.url())) errors.add('禁用脚本后请求外部资源')})
         await simple.goto(base+'#day-'+sample.day)
-        if (await simple.locator('.wrap').isVisible() || await simple.locator('.card.day:visible').count() !== trip.days.length ||
-            await simple.locator('.tl:visible').count() !== trip.days.reduce((n,d)=>n+d.pois.length,0) ||
+        if (await simple.locator('.wrap').isVisible() || await simple.locator('.card.day:visible').count() !== options.length ||
+            await simple.locator('.tl:visible').count() !== options.reduce((n,d)=>n+d.pois.length,0) ||
             !await simple.locator('#day-'+sample.day).isVisible() ||
             await simple.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))
           errors.add('禁用脚本时日程缺失或手机宽度溢出')
         await simple.close()
+        if(trip.edition){
+          const name=await page.locator('#book-prep').getAttribute('data-local')
+          const prepPath=resolve(file,'..',name)
+          const test=require('./check_preparation.cjs')
+          await test(browser,prepPath,trip)
+        }
       }
       await page.close()
     }
   } finally { await browser.close() }
   if (errors.size) throw Error([...errors].join('\n'))
   console.log(trip.days.length+' 天，'+trip.days.reduce((n,d)=>n+d.pois.length,0)+' 站，'+
-    (flat?'双版本':'交互预览')+'，系统亮色与深色通过'+(isFinite(lowest)?'，提示文字最低对比度 '+lowest.toFixed(2)+':1':''))
+    (flat?(trip.edition?'路书与准备四份页面':'双版本'):'交互预览')+'，系统亮色与深色通过'+(isFinite(lowest)?'，提示文字最低对比度 '+lowest.toFixed(2)+':1':''))
 }
 run().catch(e=>{console.error(e.message);process.exitCode=1})

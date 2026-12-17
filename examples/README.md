@@ -43,3 +43,16 @@ python3 scripts/test_day_route_urls.py examples/chengdu-2026-09-18.json
 - 价格与路线的 `source` 应对应实际查询；
 - `source_coverage` 应包含五个平台各一项，并记录实际阶段、用途和证据链接；
 - `demo-estimate`、`note-derived` 等演示值不会通过严格校验。
+
+## 路书和行前准备
+
+[配套流程](../references/preparation.md)的匿名演示使用虚构地点和金额，只用于网页验收，不作为旅行建议。在临时目录新增私有计划，原样例保持只读。
+
+```sh
+demo_dir="$(mktemp -d)"
+cp examples/paired/trip.json examples/paired/trip.prep.json "$demo_dir/"
+printf '%s\n' '{"trip_id":"example-paired","kind":"private_plan","pending_decisions":["住处和玩法待选"]}' > "$demo_dir/trip.plan.json"
+python3 scripts/build_guide.py "$demo_dir/trip.json" --local-only
+```
+
+用 `trip.html` 和 `prepare.html` 查看交互，另存 `offline_flat.html` 和 `prepare_offline.html` 测试断网。跨页状态应在同源网页验证，文件预览的浏览器存储可能相互隔离。

@@ -1,0 +1,43 @@
+#book-tools{margin:0 0 12px}
+#book-tools>.between+.between{margin-top:5px;gap:2px 8px}
+#book-snapshot{border:0;background:transparent;padding:4px 0;min-height:36px;font-weight:520;font-size:14px}
+#book-ledger{margin:auto;position:fixed;inset:0;border:1px solid var(--line);background:#f7f8f5;color:var(--ink);border-radius:22px;width:min(620px,96vw);max-width:none;max-height:92vh;max-height:92dvh;padding:clamp(14px,3vw,25px);overscroll-behavior:contain}
+#book-ledger::backdrop{background:#122a29a6;backdrop-filter:blur(2px)}
+#book-ledger h2{font:730 25px/1.3 var(--serif)}
+#book-ledger .quiet{margin-top:8px}
+#ledger-totals{color:#fff;background:var(--accent);margin:14px 0;padding:15px 18px;border-radius:15px;line-height:1.5}
+#ledger-totals b{font-size:25px;display:block}
+#ledger-totals span{font-size:15px}
+#ledger-form,#ledger-list{background:#fff;border:1px solid var(--line);padding:14px;border-radius:15px;margin-bottom:10px}
+#ledger-form .actions{align-self:end}
+#ledger-list{margin-top:12px}
+#ledger-list article{padding:12px 0;border-top:1px solid var(--line)}
+#ledger-list article .actions{margin-top:7px}
+#ledger-list article button{font-size:14px;min-height:36px;padding:5px 11px}
+#ledger-filters{margin-top:12px}
+#ledger-status{color:var(--rust)}
+#variant-picker{margin:0 0 14px}
+#variant-picker .actions{margin:6px 0;align-items:stretch}
+#variant-picker button{flex:1 1 140px;justify-content:flex-start;line-height:1.5;text-align:left;min-width:0}
+#variant-picker .eyebrow{margin-right:8px}
+#variant-picker .choice-summary{font-size:16px;font-weight:580}
+body:has(#book-tools) .time-block-grid{grid-template-columns:minmax(0,1fr)}
+body:has(#book-tools) :is(.cost-pill,.cost-margin,.drawer,.drawer-toggle){display:none!important}
+body:has(#book-tools) .time-row time{white-space:normal}
+body:has(#book-tools) .time-row{flex-wrap:wrap}
+body:has(#book-tools) .cat{display:none}
+body:has(#book-tools) .time-block .note{white-space:pre-line}
+@media(max-width:560px){
+ #book-tools>.between{align-items:flex-start}
+ #book-tools>.between>.actions{width:100%}
+ #book-tools>.between>.actions>*{flex:auto}
+ #book-tools>.between+.between{align-items:center}
+ #book-tools>.between+.between small{flex:1 1 150px;font-size:13px}
+ #book-snapshot{font-size:13px}
+ #ledger-form .columns,#ledger-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #ledger-form label:has([name=payer]),#ledger-form .actions{grid-column:1/-1}
+ #ledger-form .actions button{flex:auto}
+ #ledger-form :is(input,select){padding-inline:6px}
+ #variant-picker button{padding:9px 11px;flex:1 1 130px}
+}
+.zx-wrap .zx-body .auto-booked::after{content:"已订";white-space:nowrap;font-size:14px;color:var(--accent);border:1px solid var(--line);padding:2px 6px;border-radius:8px;margin-left:auto}

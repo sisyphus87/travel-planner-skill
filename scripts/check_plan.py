@@ -22,8 +22,8 @@ else:
 
 PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_reviews",
            "planning_notes", "selection_history", "internal_checks", "decision_log",
-           "pending_decisions", "retired_names", "stay_choices", "route_options",
-           "rental_choices", "rental_options", "rental_candidates"}
+           "pending_decisions", "retired_names", "stay_choices", "stay_groups", "route_options",
+           "rental_choices", "rental_options", "rental_candidates", "ledger", "records", "feedback", "answers"}
 
 
 # ECMAScript String.trim, including BOM, for an identical Python/Node manifest digest.
@@ -65,11 +65,14 @@ def page_data(trip):
     data = {k: v for k, v in trip.items() if k != "deleted"}
     if "days" in data:
         data["days"] = []
-        for day in trip["days"]:
-            public = {k: v for k, v in day.items() if k not in {"weather_points", "weather_id"}}
+        def clean(day):
+            public = {k: v for k, v in day.items() if k not in {"weather_points", "weather_id", "variants"}}
             if trip.get("weather_endpoint"):
                 public["weather_id"] = weather_id(day)
-            data["days"].append(public)
+            if "variants" in day:
+                public["variants"] = [clean(d) for d in day["variants"]]
+            return public
+        data["days"] = [clean(d) for d in trip["days"]]
     return data
 
 
@@ -133,6 +136,71 @@ def minutes(value):
     return None
 
 
+def grouped_stays(trip, plan, dates, hotel_names):
+    """Private in/out ranges avoid treating two groups' rooms as a double booking."""
+    errors, expected, booked = [], set(), {}
+    groups = set()
+    nights = set(dates[:-1])
+
+    def interval(row):
+        start, end = row.get("in"), row.get("out")
+        if start not in dates or end not in dates or start >= end:
+            raise ValueError("分组入住或退房日期与行程不符")
+        return {d for d in nights if start <= d < end}
+
+    if trip.get("hotel"):
+        errors.append("分组住宿请用 hotels 和每日实际酒店站点，不能同时使用单一 hotel")
+    for group in plan["stay_groups"]:
+        key = group.get("id")
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", key) or key in groups:
+            return ["分组住宿需要唯一且不含个人信息的组别标识"]
+        groups.add(key)
+        expected.update((d, key) for d in interval(group))
+    if not groups or {d for d, _ in expected} != nights:
+        errors.append("分组行程有夜晚未指定住宿范围")
+    for row in plan.get("stay_choices", []):
+        keys = row.get("groups")
+        if not isinstance(keys, list) or not keys or not set(keys) <= groups or len(keys) != len(set(keys)):
+            errors.append("分组住宿决定缺少有效组别")
+            continue
+        name = row.get("name")
+        if row.get("basis") == "no_hotel":
+            if name or not isinstance(row.get("reason"), str) or not row["reason"].strip():
+                errors.append("无住宿安排需要原因且不能指定酒店")
+        elif row.get("basis") not in {"selected", "booked", "specified", "delegated"} or not name:
+            errors.append("分组住宿未选定")
+        for d in interval(row):
+            for key in keys:
+                if (d, key) in booked:
+                    errors.append(f"{d} 同组住宿区间重叠")
+                booked[d, key] = name
+    if booked.keys() != expected:
+        errors.append("分组住宿有漏夜或超出同行日期")
+    if hotel_names != {n for n in booked.values() if n}:
+        errors.append("旅客版酒店与分组所选分店不一致")
+    for d in trip["days"]:
+        needed = {k: n for (day, k), n in booked.items() if day == d["date"] and n}
+        if d.get("hotel_names", {}) != needed or d.get("hotel_name"):
+            errors.append(f"D{d['day']} 当晚 hotel_names 与分组选择不符")
+    return errors
+
+
+def party_paths(day):
+    """Shared stops are visited by each party. Do not connect unrelated parallel stops."""
+    points = day.get("pois", [])
+    tagged = [p["group_ids"] for p in points if "group_ids" in p]
+    if not tagged:
+        return [points]
+    if day.get("route_mode") != "separate" or any(
+            not isinstance(keys, list) or not keys or not all(
+                isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", k) for k in keys)
+            or len(set(keys)) != len(keys) for keys in tagged):
+        raise ValueError("并行行程需 separate 与有效的 group_ids")
+    parties = sorted({k for keys in tagged for k in keys})
+    return [[p for p in points if "group_ids" not in p or k in p["group_ids"]] for k in parties]
+
+
+
 def check_stays(trip, plan, dates):
     errors = []
     if plan.get("kind") != "private_plan" or plan.get("pending_decisions") != []:
@@ -143,6 +211,10 @@ def check_stays(trip, plan, dates):
         names.add(trip["hotel"]["name"])
     if any(h.get("alternates") or h.get("candidates") for h in hotels):
         errors.append("备选住宿仅留在选店清单")
+    if "stay_groups" in plan:
+        return errors + grouped_stays(trip, plan, dates, names)
+    if any(d.get("hotel_names") for d in trip["days"]):
+        errors.append("分组住宿须填写私有 stay_groups 和逐组住宿范围")
     selected, covered = set(), set()
     nightly = {}
     for stay in plan.get("stay_choices", []):
@@ -296,7 +368,9 @@ def check_day(day, bookings):
         a, b = leg.get("from_idx"), leg.get("to_idx")
         if any(i != 0 and i not in by_id for i in (a,b)):
             errors.append(f"{label} 交通引用已删除站点 {a}→{b}")
-    for a, b in zip(pois, pois[1:]):
+    pairs = {(a["idx"], b["idx"]): (a, b) for path in party_paths(day)
+             for a, b in zip(path, path[1:])}
+    for a, b in pairs.values():
         start, target = minutes(a.get("time")), minutes(b.get("time"))
         if start is None or target is None:
             continue
@@ -363,6 +437,10 @@ def check(trip, plan):
             errors.append("预约或班次的使用日已不在行程内")
     for day in days:
         errors.extend(check_day(day, bookings))
+        if "stay_groups" in plan:
+            attending = {g["id"] for g in plan["stay_groups"] if g["in"] <= day["date"] <= g["out"]}
+            if any(not set(p.get("group_ids", [])) <= attending for p in day.get("pois", [])):
+                errors.append("分组站点引用了不在当天行程内的小组")
     # Ignore the historical deletion log when finding obsolete active references.
     active = json.dumps({k:v for k,v in trip.items() if k!="deleted"}, ensure_ascii=False)
     if any(name and name in active for name in plan.get("retired_names", [])):

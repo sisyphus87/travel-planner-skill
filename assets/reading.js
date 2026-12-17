@@ -3,11 +3,16 @@ const noteApp=id=>'xhsdiscover://item/'+id;
 function timeActions(p){
  const [x,y]=mapCoords(p)||[];
  const href=Number.isFinite(x)&&Number.isFinite(y)?'https://uri.amap.com/marker?position='+x+','+y+'&name='+encodeURIComponent(naviPlaceName(p)||p.name)+'&coordinate=gaode&callnative=1':'';
- const link=p.site_only?'<span class="only-hint">按现场指引</span>':href?'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">高德定位 ↗</a>':'';
+ const link=p.site_only?'<span class="only-hint">按现场指引</span>':href?'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+(p.waypoints?.length?esc(p.idx+' · '+(p.nav_name||p.name)):'高德定位')+' ↗</a>':'';
+ const extra=(p.waypoints||[]).map((v,j)=>{
+  const xy=mapCoords(v);if(!xy)return '';
+  const dest='https://uri.amap.com/marker?position='+xy.join(',')+'&name='+encodeURIComponent(v.name)+'&coordinate=gaode&callnative=1';
+  return '<a href="'+esc(dest)+'" target="_blank" rel="noopener noreferrer">'+p.idx+'.'+(j+1)+' · '+esc(v.name)+' ↗</a>';
+ }).join('');
  const r=p.reading;
  const likes=r?.likes!=null?'<span class="x-count">（'+esc(r.likes)+' 赞）</span>':'';
  const jump=r?'<a class="xhs-link" href="'+noteApp(r.note_id)+'" data-reading="'+p.idx+'" aria-haspopup="dialog" title="'+esc('小红书 · '+r.title)+'" aria-label="'+esc('小红书 · '+r.label+'，'+r.title)+'">'+bookIcon+'<span>'+esc(r.label)+'</span>'+likes+'<span aria-hidden="true">↗</span></a>':'';
- return link||jump?'<div class="poi-actions">'+link+jump+'</div>':'';
+ return link||jump||extra?'<div class="poi-actions">'+link+extra+jump+'</div>':'';
 }
 function setupNotes(){
  const dlg=document.getElementById('note-reader');
@@ -24,7 +29,7 @@ function setupNotes(){
   sub.textContent=r.date.replaceAll('-','.')+' 发布'+(r.likes!=null?'　·　'+r.likes+' 赞（'+r.asof+' 记录）':'');
   dlg.querySelector('.note-reason').textContent=r.reason;
   dlg.querySelector('[data-app]').href=noteApp(r.note_id);
-  const code=document.getElementById('qr-d'+currentDay+'-p'+idx);
+  const code=document.getElementById('qr-d'+currentDay+'-p'+idx+(typeof variantSuffix==='function'?variantSuffix(D.days[currentDay-1]):''));
   dlg.querySelector('.note-scan').hidden=!code;
   dlg.querySelector('.note-code').replaceChildren(...(code?[code.content.cloneNode(true)]:[]));
   message.textContent='若未唤起 App，可复制原题到小红书查找。';

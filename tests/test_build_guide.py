@@ -25,7 +25,7 @@ class BuiltInGuideTests(unittest.TestCase):
         self.plan = self.path.with_suffix(".plan.json")
         self.trip = json.loads((ROOT/"examples/chengdu-2026-09-18.json").read_text())
         self.trip.update(trip_id="test-a", checklist=["验票前核对入园日期"], deleted=[{"item":"撤销旧行程"}])
-        self.trip["days"][0].update(checklist=["柜台取行李"],guide={
+        self.trip["days"][0].update(checklist=["柜台取行李"],carry=["保温杯"],guide={
             "tips":["今天的独立提示"],"links":[{"title":"公开原帖","url":"https://www.xiaohongshu.com/explore/0123456789abcdef01234567"}]})
         self.work = dict(trip_id="test-a",kind="private_plan",pending_decisions=[],review_evidence=["私有选店材料"],
                          stay_choices=[{"in":"2026-09-18","out":"2026-09-20","basis":"selected",
@@ -54,9 +54,10 @@ class BuiltInGuideTests(unittest.TestCase):
             self.assertNotIn("撤销旧行程",out)
         self.assertEqual(verify_outputs(self.trip,page,md),[])
         self.assertIn("柜台取行李",page)
-        self.assertEqual(page.count('class="zx-card"'),4)
+        self.assertEqual(page.count('class="zx-card"'),2)
         self.assertEqual(flat.count('class="tl"'),11)
-        self.assertIn("柜台取行李",flat)
+        self.assertNotIn("柜台取行李",flat)
+        self.assertIn("随身 · 保温杯",flat)
         self.assertNotIn("https://www.xiaohongshu.com",flat)
         for output in (page,md):
             self.assertIn("https://www.xiaohongshu.com/explore/0123456789abcdef01234567",output)
@@ -124,7 +125,7 @@ class BuiltInGuideTests(unittest.TestCase):
                 render(self.trip)
 
     def test_markup_and_tokens_stay_data(self):
-        self.trip["checklist"]=["<script>throw 3</script> {{CITY}}"]
+        self.trip["days"][0]["carry"]=["<script>throw 3</script> {{CITY}}"]
         self.trip["days"][0]["guide"]["tips"]=["</template><img onerror=alert(1)>"]
         md, page, flat = render(self.trip)
         self.assertFalse(verify_outputs(self.trip,page,md))
@@ -132,13 +133,14 @@ class BuiltInGuideTests(unittest.TestCase):
         for out in (page,flat):
             self.assertNotIn("<img onerror",out)
 
-    def test_daily_action_tracks_changed_departure(self):
+    def test_daily_action_excludes_departure(self):
         p = self.trip["days"][0]["pois"][0]
         p.update(service_no="G888",depart_time="16:05",next_mode="train")
-        self.assertIn("G888 16:05 发车",str(list(checklist(self.trip))))
+        self.assertNotIn("G888",str(list(checklist(self.trip))))
         p["depart_time"]="16:30"
         items=str(list(checklist(self.trip)))
-        self.assertIn("G888 16:30 发车",items)
+        self.assertNotIn("G888",items)
+        self.assertIn("保温杯",items)
         self.assertNotIn("16:05",items)
 
     def test_demo_prices_never_reach_final(self):

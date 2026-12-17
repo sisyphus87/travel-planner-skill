@@ -172,19 +172,22 @@ def xhs(live, local_only):
                     and not re.search(r"安全验证|验证挑战|未登录|登录失效|访问受限|请.*验证", message))
     if result.get("isError") or not identity:
         yield item("xhs", "blocked", "小红书登录或账号身份未通过，停止查询",
-                   "本人用 python3 scripts/xhs.py login 核对专用窗口" if bound else
-                   "按 references/xhs-shared.md 用当前版本配套的登录程序由本人完成验证")
+                   "立即弹窗求助，按授权用 python3 scripts/xhs.py login 打开专用窗口，由本人完成登录" if bound else
+                   "立即弹窗求助，按 references/xhs-shared.md 用当前版本配套的登录程序由本人完成验证")
         return
     yield item("xhs", "verified", "原帖搜索与详情工具已列出，" + ("绑定账号一致" if bound else "已登录，未启用绑定保护"))
 
 
 def guide():
-    assets = ("template.html", "offline.html", "guide.css", "food.css", "food.js")
+    assets = ("template.html", "offline.html", "guide.css", "food.css", "food.js",
+              "companion.js", "companion.css", "ledger.js", "ledger.css", "ledger.html",
+              "preparation.js", "preparation.css", "reading.js", "weather-web.js", "map.js")
     if (run(sys.executable, SCRIPTS / "build_guide.py", "--help") is None or
-            not all((ROOT / "assets" / name).is_file() for name in assets)):
-        yield item("guide", "blocked", "双版生成器或资源缺失", "检查 Python 环境与 Skill 安装完整性")
+            not all((ROOT / "assets" / name).is_file() for name in assets) or
+            not all((SCRIPTS / name).is_file() for name in ("rail_sales.py", "review_feedback.py", "check_preparation.cjs"))):
+        yield item("guide", "blocked", "路书与准备页生成器或资源缺失", "检查 Python 环境与 Skill 安装完整性")
     else:
-        yield item("guide", "verified", "双版生成器、校验模块和模板资源已加载或就绪")
+        yield item("guide", "verified", "路书与准备页生成器、校验模块和模板资源已加载或就绪")
     if run("node", SCRIPTS / "check_guide.cjs", "--probe", timeout=30) is None:
         yield item("guide.qa", "limited", "浏览器自动验收不可用", "检查 Node、Playwright 和 Chrome，或按规范手验")
     else:
@@ -203,7 +206,7 @@ def pages(live):
     if not live:
         return item("pages", "configured", "已启用 Pages，授权待核")
     if run(sys.executable, SCRIPTS / "publish_pages.py", "--check", timeout=45) is None:
-        return item("pages", "limited", "未确认 Pages 权限或来源", "检查网络、gh 登录和授权仓库，保留本地双版")
+        return item("pages", "limited", "未确认 Pages 权限或来源", "检查网络、gh 登录和授权仓库，保留配套本地文件")
     return item("pages", "verified", "Pages 权限及来源已核，未发布")
 
 

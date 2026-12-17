@@ -228,7 +228,14 @@
         const valid = () => generation === mapGeneration && mapIsOpen();
         disposeMap();
         disposeMap = () => {};
-        const stops = (day.pois || []).map((p, i) => mapStation(p, i));
+        const stops = (day.pois || []).flatMap((p,i) => {
+          const stop = mapStation(p,i);
+          if (p.nav_name && p.waypoints?.length) stop.name=p.nav_name;
+          return [stop,...(p.waypoints||[]).map((v,j)=>{
+            const key=stop.idx+'.'+(j+1);
+            return {...mapStation({...v,time:p.time,cat:p.cat},i),key,idx:key,parent:stop.idx};
+          })];
+        });
         document.querySelector('.map-section-hint').textContent = `D${day.day} · ${stops.length} 站`;
         box.replaceChildren();
         box.dataset.provider = 'offline';
@@ -247,7 +254,7 @@
           <ol class="map-stations">${stops.map(stop => `<li class="map-station">
             <button type="button" class="map-station-name" data-map-stop="${stop.key}" aria-pressed="false"
               ${stop.coords ? '' : 'disabled'}><strong>${stop.hotel ? '住' : stop.idx}</strong><span>${esc(stop.name)}</span></button>
-            ${stop.hotel ? '' : `<button type="button" class="map-station-time" data-map-jump="${stop.idx}"
+            ${stop.hotel ? '' : `<button type="button" class="map-station-time" data-map-jump="${stop.parent || stop.idx}"
               aria-label="${esc(`查看 ${stop.time} 第 ${stop.idx} 站 ${stop.name} 的行程`)}">${esc(stop.time)} ↓</button>`}
           </li>`).join('')}</ol></div>
           <div class="map-footer"><a data-map-go target="_blank" rel="noopener noreferrer" hidden></a>

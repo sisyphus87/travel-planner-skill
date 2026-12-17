@@ -17,6 +17,8 @@ import time
 from urllib.parse import unquote
 
 from check_plan import public_only
+from render_checklist import all_days, variant_suffix
+from trip_bundle import js_data, schema, render_preparation, validate_prep
 from trip_slug import city_slug
 
 CONFIG = Path.home() / ".travel-planner/pages.json"
@@ -116,7 +118,7 @@ def check_pair(page, flat):
     trip = embedded(page)
     public_only(trip)
     flat_text = html.unescape(re.sub(r"<[^>]*>", "", flat))
-    if (not trip.get("days") or any("weather_points" in d for d in trip["days"])
+    if (not trip.get("days") or any("weather_points" in d for d in all_days(trip))
             or trip["trip_name"].split("（")[0].strip() not in flat_text
             or trip != redact(trip) or re.search(r"<(?:script|details|input)\b", flat, re.I)
             or any(d["date"] not in flat for d in trip["days"])):
@@ -126,6 +128,40 @@ def check_pair(page, flat):
             raise PublicationError("HTML 不完整或超过 12 MiB")
         check_text(text)
     return trip
+
+
+def check_preparation(trip, page, pair):
+    """Only accept an exact re-render, with the same trip/version and public schema."""
+    if not trip.get("edition") and pair is None:
+        return
+    if not trip.get("edition") or not pair or len(pair) != 2:
+        raise PublicationError("同次交付需要行前准备及离线副本")
+    live, flat = pair
+    try:
+        prep = json.JSONDecoder().raw_decode(live.split("<script>window.prepData=", 1)[1])[0]
+        validate_prep(trip, prep)
+        if prep != redact(prep) or "window.travelSchema="+js_data(schema(prep))+";" not in page:
+            raise ValueError
+        for text in pair:
+            check_text(text)
+            if not (0 < len(text.encode()) <= LIMIT and text.endswith("</html>")):
+                raise ValueError
+        if re.search(r"<(?:script|form|input|button|details|iframe|a)\b", flat, re.I):
+            raise ValueError
+        # Presentation is the same inline design on both files. Compare all content,
+        # including the interactive script, against a fresh render of the public input.
+        name = html.unescape(re.search(r'<main id="prep" class="tp" data-guide="([^"]+)">', live)[1])
+        if not re.fullmatch(r"[^/\\?#]+[.]html", name):
+            raise ValueError
+        for actual, expected in zip(pair, render_preparation(trip, prep, guide=name)):
+            def without_style(s):
+                return re.sub(r"<style>[^<]*</style>", "", s, count=1)
+            if without_style(actual) != without_style(expected):
+                raise ValueError
+        if live.partition("</head>")[0] != flat.partition("</head>")[0]:
+            raise ValueError
+    except (AttributeError, ValueError, KeyError, IndexError, TypeError) as err:
+        raise PublicationError("准备页版本、公开字段或离线内容不匹配") from err
 
 
 def command(args, cwd=None, data=None):
@@ -190,7 +226,7 @@ def route(trip, index, names, requested=None):
     return name, stamp
 
 
-def catalogs(index, readme, site, slug, stamp, trip):
+def catalogs(index, readme, site, slug, stamp, trip, paired=False):
     """Replace only this guide's entries, retaining existing hand-written content."""
     first = date.fromisoformat(trip["days"][0]["date"]).isoformat()
     last = date.fromisoformat(trip["days"][-1]["date"]).isoformat()
@@ -202,13 +238,17 @@ def catalogs(index, readme, site, slug, stamp, trip):
     entry = (f'<a class="card" href="./{slug}/"{tag}><div class="date">{span}</div>'
              f'<div class="name">{title}</div></a>\n')
     row = f'| {first} | [{title_md}]({url}) | [打开静态版]({url}offline_flat.html) |\n'
+    if paired:
+        entry += f'<a class="extra" href="./{slug}/prepare.html">行前准备 ↗</a>\n'
+        row = (f'| {first} | [{title_md}]({url}) · [行前准备]({url}prepare.html) | '
+               f'[路书]({url}offline_flat.html) · [准备]({url}prepare_offline.html) |\n')
     if not index:
         index = ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
                  '<meta name="viewport" content="width=device-width,initial-scale=1">'
                  '<title>旅行攻略</title><style>body{max-width:42rem;margin:auto;padding:1rem;font:18px/1.6 sans-serif}'
                  '.card{display:block;border-top:1px solid #ccc;padding-top:1rem;margin-top:1rem}'
                  '.date,.extra{font-size:.9rem}</style></head><body><header><h1>旅行攻略</h1></header>\n</body></html>\n')
-    index = re.sub(rf'<a class="(?:card|extra)" href="\./{slug}/(?:offline_flat\.html)?"[^>]*>.*?</a>[ \t]*\n?',
+    index = re.sub(rf'<a class="(?:card|extra)" href="\./{slug}/(?:(?:offline_flat|prepare)\.html)?"[^>]*>.*?</a>[ \t]*\n?',
                    "", index, flags=re.S)
     if f'./{slug}/' in index:
         raise PublicationError("旧目录入口格式不明确，请先核对该路径")
@@ -240,27 +280,28 @@ def reading_codes(page, trip, base):
         print("未安装可选的 qrcode，保留原题、复制和 App 入口，略过扫码。", file=sys.stderr)
         return page
     parts = []
-    for day in trip["days"]:
+    for day in all_days(trip):
         for poi in day.get("pois", []):
             if not poi.get("reading"):
                 continue
             n, idx = int(day["day"]), int(poi["idx"])
             code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=4)
-            code.add_data(f"{base}?note={idx}#day-{n}", optimize=0)
+            branch = "&variant="+day["variant_id"] if day.get("variant_id") else ""
+            code.add_data(f"{base}?note={idx}{branch}#day-{n}", optimize=0)
             code.make(fit=True)
             matrix = code.get_matrix()
             width = len(matrix)
             path = "".join(f"M{match.start()} {y}h{len(match[0])}v1H{match.start()}z"
                            for y, row in enumerate(matrix)
                            for match in re.finditer("1+", "".join("1" if bit else "0" for bit in row)))
-            parts.append(f'<template id="qr-d{n}-p{idx}"><svg viewBox="0 0 {width} {width}" role="img" '
+            parts.append(f'<template id="qr-d{n}-p{idx}{variant_suffix(day)}"><svg viewBox="0 0 {width} {width}" role="img" '
                          f'aria-label="扫码打开笔记卡片" shape-rendering="crispEdges">'
                          f'<rect fill="white" width="{width}" height="{width}"/>'
                          f'<path fill="#211b15" d="{path}"/></svg></template>')
     return page.replace("<!-- READING_CODES -->", "".join(parts), 1)
 
 
-def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False):
+def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False, prep_pair=None):
     # No checkout, hooks from the repository, local index or working files involved.
     def git(*args, data=None):
         return command(["git", "-c", "http.version=HTTP/1.1", "-c", "credential.helper=",
@@ -294,6 +335,14 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
     names = {p.split("/")[0] for p in paths}
     slug, stamp = route(trip, index, names, requested)
     main, offline = slug + "/index.html", slug + "/offline_flat.html"
+    prepare, backup = slug + "/prepare.html", slug + "/prepare_offline.html"
+    check_preparation(trip, page, prep_pair)
+    if prepare in paths or backup in paths:
+        if not prep_pair:
+            raise PublicationError("请同时更新此行程的行前准备，避免旧文件残留")
+        old = read(prepare).partition("<script>window.prepData=")[2]
+        if not old or json.JSONDecoder().raw_decode(old)[0].get("trip_id") != trip.get("trip_id"):
+            raise PublicationError("准备页属于其他行程，未覆盖")
     if "<!-- READING_CODES -->" in page:
         page = reading_codes(page, trip, cfg["site"] + slug + "/")
         check_pair(page, flat)
@@ -306,9 +355,14 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
     already_linked = (f'./{slug}/"' in index and f'./{offline}"' not in index and
                       all(f"({cfg['site']}{name})" in readme for name in (slug + "/", offline)))
     stable = not stamp or f'data-trip="{stamp}"' in index
+    if prep_pair:
+        already_linked = already_linked and f'./{prepare}"' in index and all(
+            f"({cfg['site']}{p})" in readme for p in (prepare, backup))
     if not (already_linked and stable and page == read(main) and flat == read(offline)):
-        index, readme = catalogs(index, readme, cfg["site"], slug, stamp, trip)
+        index, readme = catalogs(index, readme, cfg["site"], slug, stamp, trip, bool(prep_pair))
     files = {main: page, offline: flat, "index.html": index, "README.md": readme}
+    if prep_pair:
+        files.update({prepare: prep_pair[0], backup: prep_pair[1]})
     changes = {name: text for name, text in files.items() if read(name) != text}
     if dry_run:
         print("预览，未上传。待更新文件", ", ".join(changes) or "无")
@@ -379,14 +433,15 @@ def verify(cfg, sha, files, attempts=18):
     raise PublicationError("Pages 构建或线上内容未核实，请检查部署状态并重试")
 
 
-def publish(cfg, page, flat, requested=None, dry_run=False):
+def publish(cfg, page, flat, requested=None, dry_run=False, *, prep_pair=None):
     trip = check_pair(page, flat)
+    check_preparation(trip, page, prep_pair)
     if not eligible(Path("."), trip):
         raise PublicationError("示例、草案或私密行程不能发布")
     target(cfg)
     with TemporaryDirectory(prefix="guide-pages-") as directory:
         origin = "https://github.com/" + cfg["repository"] + ".git"
-        sha, slug, files = sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run)
+        sha, slug, files = sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run, prep_pair)
     if dry_run:
         return
     print("远端提交", sha, flush=True)
@@ -396,6 +451,9 @@ def publish(cfg, page, flat, requested=None, dry_run=False):
         raise PublicationError(f"仓库已有提交 {sha[:12]}，Pages 尚未核实") from exc
     url = cfg["site"] + slug + "/"
     print("交互版", url)
+    if prep_pair:
+        print("行前准备", url+"prepare.html")
+        print("行前离线备用", url+"prepare_offline.html")
     print("离线备用下载", url + "offline_flat.html")
 
 

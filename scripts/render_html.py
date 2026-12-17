@@ -16,7 +16,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from check_plan import guard, public_only, page_data
-from render_checklist import digest, render_checklist, trip_key
+from render_checklist import digest, render_checklist, trip_key, all_days, variant_suffix
+from trip_bundle import asset, js_data, schema
 from render_guides import comparison_link, day_context, day_sources, guide_slots, slot_html
 from render_offline import flat_body
 from food_guide import food_html
@@ -25,7 +26,7 @@ from style_guide import ASSETS, LINK, style_guide, trip_design
 from trip_slug import trip_paths
 
 
-def inject_trip_data(html: str, trip: dict, design: Path | None = None) -> str:
+def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=None, prepare_name="prepare.html") -> str:
     public_only(trip)
     start_marker = "// TRIP_DATA_START"
     end_marker = "// TRIP_DATA_END"
@@ -84,23 +85,33 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None) -> str:
             raise ValueError("天气模块包含非浏览器代码")
         weather = (ASSETS / "weather-web.js").read_text(encoding="utf-8").replace("/* WEATHER_SHARED */", shared)
     html = html.replace("/* WEATHER_WEB */", weather)
-    for marker, asset in (("MAP_MODULE", "map.js"), ("MAP_STYLE", "map.css"),
+    for marker, filename in (("MAP_MODULE", "map.js"), ("MAP_STYLE", "map.css"),
                           ("READING_MODULE", "reading.js"), ("READING_STYLE", "reading.css")):
         token = f"/* {marker} */"
         if token in html:
-            html = html.replace(token, (ASSETS / asset).read_text(encoding="utf-8"))
+            html = html.replace(token, (ASSETS / filename).read_text(encoding="utf-8"))
     days = trip.get("days") or []
-    for i, day in enumerate(days, 1):
+    if prep is not None:
+        head = "<style>"+asset("companion.css")+asset("ledger.css")+"</style>"
+        html = html.replace("</head>", head+"</head>", 1)
+        tools = asset("ledger.html").replace('id="book-prep"', 'id="book-prep" data-local="'+text(prepare_name)+'"')
+        components = tools+components+'<template id="road-static">'+flat_body(trip)+'</template>'
+        html = html.replace("/* BOOK_SHARED */", "{{BOOK_SHARED}}")
+        html = html.replace("/* BOOK_LEDGER */", asset("ledger.js"))
+    for day in all_days(trip):
+        i = day["day"]
+        suffix = variant_suffix(day)
         for key, content in (("context", day_context(day)), ("sources", day_sources(day))):
             if content:
-                components += f'<template id="{key}-{i}">{content}</template>'
+                components += f'<template id="{key}-{i}{suffix}">{content}</template>'
         for idx, items in guide_slots(day).items():
             if items:
                 slot = str(i) if idx is None else f"d{i}-p{int(idx)}"
-                components += f'<template id="guide-{slot}">{slot_html(items, interactive=True)}</template>'
-    if any(p.get("reading") for d in days for p in d.get("pois", [])):
+                components += f'<template id="guide-{slot}{suffix}">{slot_html(items, interactive=True)}</template>'
+    if any(p.get("reading") for d in all_days(trip) for p in d.get("pois", [])):
         components += (ASSETS / "reading.html").read_text(encoding="utf-8")
     fragments = {
+        "{{BOOK_SHARED}}": ("window.travelSchema="+js_data(schema(prep))+";\n"+asset("companion.js")) if prep else "",
         "<!-- TRIP_COMPONENTS -->": components,
         "<!-- COMPARISON_BACK -->": comparison_link(trip),
         "<!-- NO_SCRIPT_GUIDE -->": flat_body(trip) if days and "<!-- NO_SCRIPT_GUIDE -->" in html else "",

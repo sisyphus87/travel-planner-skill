@@ -174,7 +174,7 @@ def _city(city, group, interactive):
     if interactive:
         extra = "".join(f'<a data-kind="{escape(x["category"])}" href="{escape(destination(x)[1])}" '
                         f'target="_blank" rel="noopener noreferrer">{escape(x["dish"])}</a>' for x in group["searches"])
-        more = (f'<div class="fd-extra"><strong>行程之外 · 按口味找店</strong>'
+        more = (f'<div class="fd-extra"><strong>按口味找店</strong>'
                 f'<nav aria-label="高德搜索当地美食">{extra}</nav></div>') if extra else ""
     else:
         flavors = " · ".join(escape(x["dish"]) for x in group["searches"])
@@ -202,6 +202,8 @@ def food_html(trip, checklist=None):
                    if len(choices) > 1 else "")
     total = sum(len(g["stores"]) for g in groups.values())
     badge = f'<span class="fd-number">{total} 家</span>' if total else ""
+    route_hidden = "" if any(s["days"] for g in groups.values() for s in g["stores"]) else " hidden"
+    footer = "导航到分店 · 搜店看候选" if total else "点菜名在高德搜店，出发前核对营业时间"
     return f"""<div id="guide-tools">{checklist}
 <button type="button" id="food-trigger" aria-expanded="false" aria-controls="food-panel">
 {icon('noodle')}<strong>本地美食</strong>{badge}<span class="fd-v" aria-hidden="true">⌄</span></button>
@@ -209,9 +211,9 @@ def food_html(trip, checklist=None):
  <div class="fd-h"><h2 id="fd-heading">本地美食</h2>{city_select}<span id="fd-count" role="status"></span></div>
  <div class="fd-tools">
  <div class="fd-areas" role="group" aria-label="范围"><button type="button" id="fd-all" aria-pressed="true">全城</button>
- <button type="button" id="fd-day" aria-pressed="false">当天沿线</button></div>
+ <button type="button" id="fd-day" aria-pressed="false"{route_hidden}>当天沿线</button></div>
  <select id="fd-kind" aria-label="美食类别"><option value="">全部类别</option>{options}</select>
  </div>{sections}
  <p id="fd-empty" hidden>没有符合条件的门店。<button type="button" id="fd-reset">看全城美食</button></p>
- <div class="fd-end"><span>导航到分店 · 搜店看候选</span><button type="button" id="fd-close">收起美食 ↑</button></div>
+ <div class="fd-end"><span>{footer}</span><button type="button" id="fd-close">收起美食 ↑</button></div>
 </section></div>"""

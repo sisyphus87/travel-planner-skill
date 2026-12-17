@@ -1233,6 +1233,9 @@
     }
     .wx,.wx-static { display:block; margin:10px 0 18px; font-size:15px; line-height:1.65; }
     .wx { padding:14px 16px; background:var(--bg-soft); border:1px solid var(--line); border-radius:14px; }
+    .wx .wx-public{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    .wx .wx-public a{display:inline-flex;align-items:center;min-height:40px;padding:5px 12px;border-radius:10px;background:white;color:var(--accent);border:1px solid var(--line);font-size:16px}
+    .wx .wx-public+small{display:block;font-size:15px;margin:8px 0}
     .wx-top { display:grid; grid-template-columns:1fr auto; gap:0 8px; align-items:center; }
     .wx-top .wx-stamp { grid-area:2/1; }
     .wx-top b,.wx-place strong { color:var(--accent); font-size:17px; }
@@ -1291,6 +1294,7 @@
 
       <div class="tabs" id="tabs" role="tablist" aria-label="每日行程"></div>
 
+      <section class="tp" id="variant-picker" aria-label="当日方案" hidden></section>
       <section class="map-section" id="map-section">
         <button type="button" class="map-section-toggle" id="map-section-toggle" aria-expanded="true" aria-controls="map-panel">
           <span class="map-section-title">行程地图</span>
@@ -1313,8 +1317,7 @@
     </main>
 
     <footer class="bottom">
-      <p>由 <strong>travel-planner</strong> skill 生成 · 信息源与核对时间见侧栏</p>
-      <p>计划 = 参考坐标 · 天气 / 体力 / 饥饿均可覆盖</p>
+      <p>行程以当天开放、票面时间和实际路况为准</p>
     </footer>
 
   </div>
@@ -1462,7 +1465,11 @@
   <script>
     'use strict';
     (function() {
-      const D = window.tripData;
+      /* BOOK_SHARED */
+      const D = window.TravelBook ? {...window.tripData,days:[...window.tripData.days]} : window.tripData;
+      let showVariants=null, refreshChecklist=null;
+      const variantSuffix=d=>d?.variant_id?'-'+d.variant_id:'';
+      /* BOOK_LEDGER */
       let currentDay = 1;
       let lastFocused = null;  // 用于关闭抽屉时恢复 focus
       const DESKTOP_MQ = window.matchMedia('(min-width: 900px)');
@@ -1663,6 +1670,7 @@
       }
 
       function collectDayRouteStops(day) {
+        if (day.route_mode === "separate") return null;
         const pois = poisByIdx(day).filter(p => poiCoords(p) && !isActivityOnlyRouteStop(p) && !isStaleArrivalPoi(p, day));
         if (!pois.length) return null;
 
@@ -1843,13 +1851,31 @@
           } catch {} // Keep the page usable even in restricted file viewers.
         };
         function updateProgress(section, selector) {
-          const total = section.querySelectorAll('input[type=checkbox]').length;
-          const done = section.querySelectorAll('input:checked').length;
+          const boxes = [...section.querySelectorAll('input[type=checkbox]')].filter(x=>!x.closest('.zx-card').hidden);
+          const total = boxes.length;
+          const done = boxes.filter(x=>x.checked).length;
           section.querySelector(selector).textContent = done + '/' + total;
           return total ? 100 * done / total : 0;
         }
         function refresh() {
-          root.querySelectorAll('.zx-card').forEach(card => updateProgress(card, '.zx-prog'));
+          if(window.TravelBook){
+            const B=window.TravelBook;
+            root.querySelectorAll('input[data-key]').forEach(box=>{
+              const ids=box.dataset.booking?.split(' ').filter(Boolean)||[];
+              const settled=ids.length>0 && ids.every(id=>B.record(id).status==='booked');
+              box.disabled=settled;
+              box.checked=settled||!!B.state.checks[box.dataset.key];
+              const item=box.closest('label');
+              item.classList.toggle('auto-booked',settled);
+              item.title=settled?'已在行前准备登记，若有变动请回原条目更新':'';
+            });
+          }
+          root.querySelectorAll('.zx-card').forEach(card => {
+            const day=D.days[Number(card.dataset.day)-1];
+            card.hidden=card.dataset.variant!==(day?.variant_id||'');
+            if(!card.hidden)updateProgress(card,'.zx-prog');
+          });
+          root.hidden=!root.querySelector('.zx-card:not([hidden])');
           root.querySelector('.zx-mbar i').style.width = updateProgress(root, '.zx-mprog') + '%';
         }
         root.querySelectorAll('button[aria-controls]').forEach(button => {
@@ -1865,8 +1891,13 @@
         });
         root.querySelectorAll('input[data-key]').forEach(box => {
           box.checked = read(box.dataset.key);
-          box.addEventListener('change', () => { write(box.dataset.key, box.checked); refresh(); });
+          box.addEventListener('change', () => {
+            if(window.TravelBook)window.TravelBook.update(s=>{s.checks[box.dataset.key]=box.checked;},'check');
+            else write(box.dataset.key, box.checked);
+            refresh();
+          });
         });
+        refreshChecklist=refresh;
         refresh();
       }
 
@@ -2807,7 +2838,7 @@
           const ctx = buildSlotContext(d, p, poiArrIdx, dayIdx - 1, mealsUsed, pendingMeals);
           const costItems = buildSlotCostItems(d, p, ctx);
           slotCostCache[slotId] = costItems;
-          const costUi = p.rental_event && !costItems.lines.length
+          const costUi = window.TravelBook || (p.rental_event && !costItems.lines.length)
             ? { marginHtml: '', pillHtml: '' }
             : renderCostMarginHtml(costItems, slotId);
 
@@ -2850,7 +2881,7 @@
                   <h4><span class="slot-num">${esc(slotNum)}.</span>${esc(p.name)} <span class="cat ${esc(p.cat)}">${esc(p.cat)}</span>${ws}</h4>
                   ${p.service_no ? `<p class="note service">${esc(p.service_no)} · ${esc(p.depart_time || p.time)} ${p.next_mode === 'flight' ? '起飞' : '发车'}</p>` : ''}
                   ${note}${why}
-                  ${document.getElementById('guide-' + slotId)?.innerHTML || ''}
+                  ${document.getElementById('guide-' + slotId + variantSuffix(d))?.innerHTML || ''}
                   ${timeActions(p)}
                   ${mealLegHtml}
                   ${nextLegHtml}
@@ -2906,18 +2937,18 @@
               </div>
             </header>
             <p class="theme">${esc(d.theme || '')}</p>
-            ${document.getElementById('context-' + d.day)?.innerHTML || ''}
+            ${document.getElementById('context-' + d.day + variantSuffix(d))?.innerHTML || ''}
             ${D.weather_endpoint ? `<section id="wx-live" class="wx" aria-label="行程天气">
               <div class="wx-top"><b>行程天气</b><span class="wx-stamp" role="status"></span><button type="button">刷新</button></div>
               <div class="wx-body"></div>
               <a href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">中央气象台 · 预警查询 ↗</a></section>` :
               (d.weather || D.weather_plan ? '<a class="wx-static" href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">天气为计划记录 · 查看中央气象台预警 ↗</a>' : '')}
-            ${document.getElementById('guide-' + d.day)?.innerHTML || ''}
+            ${document.getElementById('guide-' + d.day + variantSuffix(d))?.innerHTML || ''}
             <ol class="timeline">${morningLegHtml}${finalPoiItems}</ol>
             ${wsTag}
             ${planBHtml}
             ${daySafetyHtml}
-            ${document.getElementById('sources-' + d.day)?.innerHTML || ''}
+            ${document.getElementById('sources-' + d.day + variantSuffix(d))?.innerHTML || ''}
             <nav class="day-switch" aria-label="切换日程">
               ${dayIdx > 1 ? `<a rel="prev" href="#day-${dayIdx-1}">← 上一天</a>` : ''}
               ${dayIdx < D.days.length ? `<a rel="next" href="#day-${dayIdx+1}">下一天 →</a>` : ''}
@@ -3060,6 +3091,8 @@
           t.classList.toggle('active', isActive);
           t.setAttribute('aria-selected', isActive);
         });
+        showVariants?.(dayIdx);
+        refreshChecklist?.();
         renderDayPanel(dayIdx);
         updateFoodDay?.(D.days[dayIdx - 1]);
         updateMap(dayIdx);
@@ -3392,6 +3425,7 @@
             '<div class="day-card"><p>⚠️ 未找到 tripData 数据</p></div>';
           return;
         }
+        if(window.TravelBook)showVariants=initBook();
         renderTripMeta();
         initChecklist();
         renderHotel();

@@ -204,17 +204,20 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
         if hotel_price:
             lines.append(f"- 住宿预算：{hotel_price}")
 
-    if trip.get("checklist") or any(d.get("checklist") for d in trip.get("days", [])):
-        lines.extend(["", "## 补充行动提醒"])
-        for tag, items in [("行前", trip.get("checklist"))] + [
-                (f"D{d['day']}", d.get("checklist")) for d in trip.get("days", [])]:
-            lines.extend(f"- {tag} · {_md_text(s)}" for s in texts(items, "checklist"))
+    from render_checklist import all_days, checklist
+    tasks = list(checklist(trip))
+    if tasks:
+        lines.extend(["", "## 每日行动清单"])
+        for tag, _, _, items in tasks:
+            lines.extend(f"- {tag} · {_md_text(s)}" for s in items)
 
     lines.extend(["", "## 每日行程"])
-    for day in trip.get("days") or []:
+    for day in all_days(trip):
         if not isinstance(day, dict):
             continue
         heading = f"### Day {day.get('day', '?')} · {_md_text(day.get('date'))} · {_md_text(day.get('region'))}"
+        if day.get("variant_id"):
+            heading += " · "+_md_text(day["variant_id"]+" "+day["variant_label"])
         lines.extend(["", heading])
         day_meta = [
             _md_text(day.get("theme")),

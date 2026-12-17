@@ -2,7 +2,7 @@
 
 一款给 Codex、ZCode 等 AI Agent 使用的旅行规划 Skill。先和你商量去哪儿、住哪儿，选好再把车次、门票、餐馆和预算排到每天。途中遇到航班改点、景区闭馆，也可以接着原行程调整。
 
-**主入口是托管交互页。** 出门用它看天气和地图、勾选清单、读沿途笔记。离线备用文件单独保存。开启 [GitHub Pages 同步](references/deployment.md)后，定稿和修改都会更新原链接。
+**完整攻略从初版就有两个托管入口。** 在[行前准备](references/preparation.md)选好机酒、看购票和预约日历，出发后用路书切换方案、看天气地图和记账。两份无脚本离线 HTML 单独保存。开启 [GitHub Pages 同步](references/deployment.md)后，定稿和修改都会更新原链接。
 
 [核心能力](#核心能力) · [检索平台一览](#检索平台一览) · [试着这样聊](#试着这样聊) · [酒店比价](#酒店怎么选) · [交通与吃饭](#交通与吃饭) · [行程调整](#定稿与改行程) · [生成路书](#生成路书) · [安装与配置](#安装与配置) · [模块与提示词](#模块与提示词维护)
 
@@ -11,13 +11,13 @@
 | 你现在需要什么 | 这轮能拿到什么 | 具体规则 |
 | --- | --- | --- |
 | 时间有限，路线只能二选一 | 比较看点、转场和体力成本，选好方向再排日程 | [路线取舍](planning-guide.md#choices) |
-| 选住区、挑酒店 | 按每日首末站比较通勤，列分店、可比总价和住客负评，等你选定 | [选店](references/hotel-planning.md) |
+| 选住区、挑酒店 | 按每日首末站比较通勤，列分店、可比总价和住客负评，待选项目进入行前准备 | [选店](references/hotel-planning.md) |
 | 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
 | 要不要自驾、在哪里取还车 | 按门到门耗时、驾驶负担和接驳比较全程租、分段租与不租车，选定后写入时间线和导航 | [租车网点与接驳](references/rental.md) |
 | 找顺路餐厅、逛本地美食 | 每日餐次保留主店和备选，另按城市、类别和当天沿线查店 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
 | 多套方案一起选 | [多路线对照](references/comparison.md)按日历日期对齐各线，点地点直达当天。另可打包离线文件和准备给家人的简短说明 | [对照页生成器](scripts/compare_guides.py) |
-| 定稿或只改外观 | 定稿交付两版同源 HTML。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
+| 定稿或只改外观 | 初版和终版各交付路书与行前准备，两者均配离线文件。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
 
 ## 检索平台一览
 
@@ -94,8 +94,12 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 
 | 成品 | 适合怎么用 |
 | --- | --- |
-| `trip.html` 交互版 | 按天切换，展开行前和每日清单，勾选后查看进度。沿时间线查班次、攻略、原帖和地图导航。 |
+| `trip.html` 路书 | 按天切换同游或分组方案。时间线查车次、攻略、原帖和导航。每日清单只留预订购票和特殊携带物。旅行账本登记实付与退款，可改、可撤销删除、可导出 CSV。 |
+| `prepare.html` 行前准备 | 选交通、住宿、租车和玩法，核票价、分站起售、场馆预约和复核日期。按需打包衣物装备，导出当前方案待办日历，登记预订和反馈。 |
+| `prepare_offline.html` 行前离线件 | 单文件查候选、日历、行李和问题。修改请用网页版，填完可保存个人快照。 |
 | `offline_flat.html` 静态展开版 | 断网也能看日程、清单、笔记要点、餐饮、费用与备选。只保留页内跳转，无脚本、在线天气、地图或外部按钮。 |
+
+**订好后再定稿。** 路书与准备页在同源、同一浏览器共用选择。试算和实付分开，网页不代订付款。进入“反馈”下载给助手的 JSON，核对后手动发回。助手根据实际班次、房型与反馈更新，未决定的可继续改初版。设备备份另含账本，只供自己换设备。清理浏览器数据会清除本机记录。[手动回传说明](references/preparation.md#review)
 
 **对照和阅读。** [多路线首页](references/comparison.md)只列交互入口。顶部日期可横滑，点行程地图的编号站名可查看位置和对应时段。高德 Web 地图加载失败时尝试街道底图，断网仍可查站名。游览提示跟着站点走，粉色按钮仅展示核过原帖和评论的[精选小红书笔记](references/xhs-research.md#站点选读)。可看要点、复制原题或打开 App。托管发布时可用 Python `qrcode` 在本机生成扫码入口。禁用脚本时，交互页直接显示全部日程。
 
@@ -117,14 +121,15 @@ python3 scripts/build_guide.py /path/to/trip.json
 
 | 输入文件 | 用途 |
 | --- | --- |
-| `trip.json` | 本次路线、班次、餐饮、预算和提醒。行前与每日可补充 `checklist`，每个站点可用 `visit_tip` 写提示、用 `reading` 放一篇核实过的原帖。[本地美食](references/meal-recommendations.md)使用 `food_guide` 与每日 `meals`。 |
-| `trip.plan.json` | 定稿必需的本机工作文件，记录路线和住宿选择、未决事项及撤销项。候选、负评证据与讨论记录留在这里。 |
+| `trip.json` | 本次路线、班次、餐饮、预算和提醒。用 `edition` 和 `revision` 区分阶段和版本。每日可写 `reservations`、`carry`、`variants`，每个站点可用 `visit_tip` 写提示、用 `reading` 放一篇核实过的原帖。[本地美食](references/meal-recommendations.md)使用 `food_guide` 与每日 `meals`。 |
+| `trip.prep.json` | 同版本[行前准备数据](references/preparation-schema.json)，只写脱敏的公开选项、日历、行李和问题。 |
+| `trip.plan.json` | 初版和终版必需的本机工作文件，记录路线和住宿选择、未决事项及撤销项。候选、负评证据与讨论记录留在这里。 |
 | `trip.design.json` | 可选的本次视觉配置。插图放在同一目录，生成时嵌入两份 HTML。 |
 
-- **新旅行**使用独立目录和新的 `trip_id`。同一行程的输入文件共用这个标识，后续调整时沿用。清单进度、地图折叠状态和自填预算分开保存。
-- **重新生成**会先检查决定是否已确认、行程数据是否一致，再生成两版 HTML。浏览器会在手机宽度下模拟系统亮色与深色，逐日核对时间线、导航目标、勾选记忆及提示文字对比度。通过后将旧成品归档到 `_history/`，在输入目录写入新版。
+- **新旅行**使用独立目录和新的 `trip_id`。同一行程的输入文件共用这个标识，后续调整时沿用。清单进度、选择和账本按旅行隔离，地图折叠状态另存。
+- **重新生成**先核对配套输入与方案关系，终版再检查实际决定和严格校验。每份网页都配离线 HTML，旧的未配套项目保留原双版。浏览器会在手机宽度下模拟系统亮色与深色，逐日核对时间线、导航目标、勾选记忆及提示文字对比度。通过后将旧成品归档到 `_history/`，在输入目录写入新版。
 - **迁移旧攻略**时，先把只存在于旧 HTML 或项目脚本里的清单和攻略核对后补回本次数据。只需换肤时可用 [style_guide.py](scripts/style_guide.py) 另存新版。
-- **自动同步**由[发布脚本](scripts/publish_pages.py)读取本机 `~/.travel-planner/pages.json`。仅在用户授权并启用后上传公开副本、更新网站目录和 README，核验两版网页后给出主链接，静态文件单独备用。新安装默认只在本地生成。详见[配置与隐私](references/deployment.md)。
+- **自动同步**由[发布脚本](scripts/publish_pages.py)读取本机 `~/.travel-planner/pages.json`。仅在用户授权并启用后上传公开副本、更新网站目录和 README，核验线上各份 HTML 后给出主链接，静态文件单独备用。新安装默认只在本地生成。详见[配置与隐私](references/deployment.md)。
 - **只在本地生成**加 `--local-only`。**只预览发布差异**加 `--dry-run`。需要文字版时加 `--markdown` 另存 `trip.md`，仅供本机使用。已存在的 Markdown 不随默认构建更新。
 
 [运行内置样例](examples/README.md) · [数据结构](references/trip-schema.json) · [浏览器验收](references/user-playbook.md#guide-qa)
@@ -192,7 +197,7 @@ python3 scripts/preflight.py --only ota --kinds train
 | 查价时问什么、哪些平台参与 | [OTA 查询话术](scripts/ota_prompts.py)只拼公开问题。[查询规则](references/domestic-ota.md)解释适用渠道和返回值，[接口实现](scripts/ota.py)负责请求和解析 | [话术测试](tests/test_query_prompts.py) · [平台测试](tests/test_ota.py) |
 | 点点初筛和实访核查 | [点点模板](scripts/xhs_prompts.py)按当前旅行决定组织问题，Agent 可带着疑点追问或直接查原帖和评论。[原帖核验](references/xhs-research.md)决定哪些证据可用 | [共享服务与提问测试](tests/test_xhs_shared.py) |
 | 信息可靠性与天气 | [来源规范](references/data-sources.md)处理证据冲突。[天气规则](references/weather.md)与[查询脚本](scripts/weather.cjs)处理预报期和预警 | [天气测试](tests/weather.test.cjs) · [时效校验](tests/test_weather.py) |
-| 定稿数据、版式与发布 | [字段](references/trip-schema.json) · [私有选择](references/plan-checks.md) · [构建](scripts/build_guide.py) · [浏览器验收](scripts/check_guide.cjs) · [授权分享](references/deployment.md) | [内置样例](examples/README.md)生成两版 HTML，逐日核对并目检 |
+| 定稿数据、版式与发布 | [字段](references/trip-schema.json) · [私有选择](references/plan-checks.md) · [构建](scripts/build_guide.py) · [浏览器验收](scripts/check_guide.cjs) · [授权分享](references/deployment.md) | [内置样例](examples/README.md)验证配套交付和旧双版，逐日核对并目检 |
 
 **回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
 

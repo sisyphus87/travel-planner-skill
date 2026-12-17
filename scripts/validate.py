@@ -29,10 +29,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 if __package__:
-    from .check_plan import check_journeys, minutes, weather_id, check_stays
+    from .check_plan import check_journeys, minutes, weather_id, check_stays, party_paths
     from .food_guide import food_index
 else:
-    from check_plan import check_journeys, minutes, weather_id, check_stays
+    from check_plan import check_journeys, minutes, weather_id, check_stays, party_paths
     from food_guide import food_index
 
 
@@ -444,6 +444,16 @@ def check_v1(day: dict[str, Any], is_last_day: bool = False) -> dict[str, Any]:
 def check_v2(day: dict[str, Any]) -> dict[str, Any]:
     """相邻 POI 通勤粗算（直线距离 + 假设速度）。"""
     pois = day.get("pois") or []
+    if any("group_ids" in p for p in pois):
+        try:
+            routes = party_paths(day)
+        except ValueError as exc:
+            return {"id":"V2", "rule":"分组时间可行性", "status":"❌", "note":str(exc)}
+        # Evaluate each participant path including common stops, never a jump between parties.
+        reports = [check_v2({"pois":[{k:v for k,v in p.items() if k != "group_ids"} for p in route]})
+                   for route in routes]
+        worst = max(reports, key=lambda r: ({"✅":0, "⚠️":1, "❌":2}[r["status"]], r.get("commute_ratio", 0)))
+        return dict(worst, note=f"{len(routes)} 条分组路径分别检查，最紧一组 " + worst["note"])
     if len(pois) < 2:
         return {"id": "V2", "rule": "时间可行性（粗算）", "status": "✅", "note": "单 POI 日，跳过"}
 
@@ -883,7 +893,7 @@ def no_hotel_scope(trip, days, plan):
     if not days or any(trip.get(k) for k in ("hotel", "hotels", "hotel_name")):
         return False
     for day in days:
-        if (day.get("hotel_name") or day.get("hotel") or day.get("hotels") or
+        if (day.get("hotel_names") or day.get("hotel_name") or day.get("hotel") or day.get("hotels") or
                 any(0 in (t.get("from_idx"), t.get("to_idx")) for t in day.get("transports") or []) or
                 any(p.get("cat") in {"hotel", "酒店", "住宿"} or p.get("hotel_name")
                     for p in day.get("pois") or [])):
@@ -903,11 +913,39 @@ def no_hotel_scope(trip, days, plan):
                 and not check_stays(trip, plan, dates))
 
 
+def group_transfers(trip, days, plan):
+    """Require the actual matching hotel POI and its leg on each side of each night."""
+    errors = check_stays(trip, plan, [d["date"] for d in days])
+    if not trip.get("trip_id") or trip["trip_id"] != plan.get("trip_id"):
+        errors.append("住宿选择与行程不匹配")
+    hotels = {h.get("name") or h.get("primary"):get_loc(h) for h in trip.get("hotels", [])}
+    for i, evening in enumerate(days[:-1]):
+        for key, name in evening.get("hotel_names", {}).items():
+            for day, morning in ((evening, False), (days[i+1], True)):
+                points = [p for p in day["pois"] if "group_ids" not in p or key in p["group_ids"]]
+                pair = points[:2] if morning else points[-2:]
+                place = pair[0 if morning else -1] if pair else {}
+                loc = get_loc(place)
+                if (place.get("cat") != "hotel" or place.get("name") != name or
+                        not hotels.get(name) or not loc or haversine_km(loc, hotels[name]) > 0.05):
+                    errors.append(f"D{day['day']} 请核对分组实际酒店站点与坐标")
+                    continue
+                if len(pair) != 2 or not any(
+                        t.get("from_idx") == pair[0]["idx"] and t.get("to_idx") == pair[1]["idx"] and
+                        t.get("source") in V8_ALLOWED_SOURCES and (t.get("duration_min") or 0) > 0
+                        for t in day.get("transports", [])):
+                    errors.append(f"D{day['day']} 缺分组酒店与相邻站点的实测接驳")
+    return {"id":"V13", "rule":"分组住宿与实际接驳", "status":"❌" if errors else "✅",
+            "note":"，".join(dict.fromkeys(errors)) if errors else "各组逐夜覆盖，早晚酒店站点及实测接驳齐全"}
+
+
 def check_v13(trip: dict[str, Any], days: list[dict[str, Any]], plan=None) -> dict[str, Any]:
     """Check morning/evening transfers only when a hotel is in scope."""
     if no_hotel_scope(trip, days, plan):
         return {"id":"V13", "rule":"酒店早晚通勤", "status":"✅",
                 "note":"一日游无住宿" if len(days) == 1 else "私有计划已逐晚确认本次不安排酒店，未计入酒店接驳"}
+    if plan and plan.get("stay_groups"):
+        return group_transfers(trip, days, plan)
     if not get_hotel_loc(trip):
         return {
             "id": "V13",
@@ -1080,13 +1118,15 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
                 else:
                     _add_price(main.get("price"))
 
-    hotel_price = (trip.get("hotel") or {}).get("price")
-    if isinstance(hotel_price, dict) and hotel_price.get("source") in OTA_PRICE_SOURCES:
-        err = _valid_price_field(hotel_price, "hotel.price")
-        if err:
-            errors.append(err)
-            hotel_price = None
-    _add_price(hotel_price)
+    hotels = [trip["hotel"]] if trip.get("hotel") else (trip.get("hotels") or [])
+    for i, hotel in enumerate(hotels):
+        hotel_price = hotel.get("price")
+        if isinstance(hotel_price, dict) and hotel_price.get("source") in OTA_PRICE_SOURCES:
+            err = _valid_price_field(hotel_price, "hotel.price" if trip.get("hotel") else f"hotels[{i}].price")
+            if err:
+                errors.append(err)
+                continue
+        _add_price(hotel_price)
     for i, pb in enumerate(trip.get("prebook") or []):
         if not isinstance(pb, dict):
             continue

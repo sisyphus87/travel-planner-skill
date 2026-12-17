@@ -20,7 +20,7 @@ npx skills add sisyphus87/travel-planner-skill --global
 
 ## 最小可用配置
 
-定稿使用 `python3 scripts/build_guide.py /path/to/trip.json`，由 Agent 先按[生成规范](user-playbook.md)建立同名私有计划。双版通过验收后按本机配置同步。仅预览时加 `--local-only`。默认离线验收使用 Node.js、Playwright 及 Chrome 或 Chromium，支持 `CHROME_PATH`。依赖缺失时可用 `--manual-qa` 生成后手验。以下成都样例只在验证工具时使用，不能复制为新行程或真实查询。
+初版和终版使用 `python3 scripts/build_guide.py /path/to/trip.json`，由 Agent 先按[生成规范](user-playbook.md)建立同名私有计划与[行前准备](preparation.md)。配套文件通过验收后按本机配置同步。仅预览时加 `--local-only`。默认离线验收使用 Node.js、Playwright 及 Chrome 或 Chromium，支持 `CHROME_PATH`。依赖缺失时可用 `--manual-qa` 生成后手验。以下成都样例只在验证工具时使用，不能复制为新行程或真实查询。
 
 本地生成与验证使用以下环境。
 
@@ -39,7 +39,7 @@ python scripts/render_html.py assets/template.html examples/chengdu-2026-09-18.j
 | --- | --- | --- |
 | 高德地图 MCP 或 REST | POI、坐标、路线、时长 | [暂停相关路线产出](data-sources.md#降级规则)，提示恢复 |
 | 网页搜索/浏览 | 官方通知、OTA、攻略 | 只做可验证范围内的草案 |
-| 已有静态托管或文件分享能力 | 按长期或单次授权同步 | 先交付本地双版 HTML，报告未同步部分 |
+| 已有静态托管或文件分享能力 | 按长期或单次授权同步 | 先交付配套本地 HTML，报告未同步部分 |
 | 小红书访问能力 | 近期体验软信号 | 暂停依赖原帖和评论的推荐，提示恢复 |
 
 Playwright 是一种浏览工具，不是 travel-planner 的强制依赖。美团攻略可以通过当前环境已有的网页能力访问。大众点评不需要配置。

@@ -1,0 +1,44 @@
+{
+  "trip_id": "example-paired",
+  "revision": "r1",
+  "edition": "initial",
+  "trip_name": "江畔散步与山间步道",
+  "city": "示例城市",
+  "date_range": "2027-04-03 至 04-04",
+  "party_size": 4,
+  "n_days": "2 天",
+  "example": true,
+  "days": [
+    {
+      "day": 1, "date": "2027-04-03", "weekday": "周六", "region": "江畔",
+      "theme": "抵达后沿江散步", "center": [120.14, 30.25],
+      "reservations": ["提前买去程车票"], "reservation_groups": [["arrival"]],
+      "pois": [
+        {"idx": 1, "time": "10:00", "name": "江畔入口", "location": [120.14, 30.25], "note": "示例数据，仅作操作演示。"},
+        {"idx": 2, "time": "12:00", "name": "步道午餐", "location": [120.15, 30.25]}
+      ]
+    },
+    {
+      "day": 2, "date": "2027-04-04", "weekday": "周日", "region": "山麓",
+      "theme": "一起看展", "center": [120.15, 30.26],
+      "choice_id": "route", "variant_id": "A", "variant_label": "全员看展",
+      "variant_summary": "四人同游，午后返程。",
+      "reservations": ["预约展馆"], "reservation_groups": [["entry"]],
+      "pois": [{"idx": 1, "time": "09:30", "name": "展览馆", "location": [120.15, 30.26]}],
+      "variants": [
+        {
+          "day": 2, "date": "2027-04-04", "weekday": "周日", "region": "步道",
+          "theme": "分组后在山脚会合", "center": [120.15, 30.26],
+          "choice_id": "route", "variant_id": "B", "variant_label": "分组走山",
+          "variant_summary": "两人徒步，两人沿江走，12:00 在山脚会合。",
+          "route_mode": "separate", "carry": ["防风外套和登山杖"],
+          "pois": [
+            {"idx": 1, "time": "08:30", "name": "徒步组步道口", "location": [120.16, 30.26]},
+            {"idx": 2, "time": "09:30", "name": "散步组沿江步行", "location": [120.14, 30.25]},
+            {"idx": 3, "time": "12:00", "name": "两组山脚会合", "location": [120.15, 30.26]}
+          ]
+        }
+      ]
+    }
+  ]
+}

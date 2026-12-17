@@ -1,0 +1,41 @@
+{
+  "trip_id": "example-paired", "revision": "r1",
+  "title": "江畔行前准备", "as_of": "2027-03-10",
+  "intro": "示例数据，仅用于本地验收。班次、地点、金额和日期均为演示。",
+  "cost_note": "只试算去程和一晚住宿。",
+  "groups": [
+    {
+      "id": "arrival", "category": "交通", "title": "四人去程", "use_date": "2027-04-03",
+      "detail": "查票后填写实际发车时间。", "preferred": "train",
+      "options": [{"id": "train", "title": "上午列车", "detail": "四人合计。", "source": "演示价", "low": 36000}]
+    },
+    {
+      "id": "room", "category": "住宿", "title": "江畔一晚", "use_date": "2027-04-03", "end_date": "2027-04-04",
+      "detail": "四人同住，核实退订期限。", "preferred": "inn",
+      "options": [
+        {"id": "inn", "title": "两间客房", "detail": "每间两人。", "source": "演示价", "low": 42000},
+        {"id": "flat", "title": "两居室", "detail": "按整套计。", "source": "演示价", "low": 39000, "high": 40000}
+      ]
+    },
+    {
+      "id": "route", "category": "玩法", "title": "第二天的安排", "use_date": "2027-04-04",
+      "detail": "随天气调整。", "preferred": "A", "branch": true,
+      "options": [
+        {"id": "A", "title": "全员看展", "detail": "提前预约四人。"},
+        {"id": "B", "title": "分组走山", "detail": "全天不需要门票。"}
+      ]
+    },
+    {
+      "id": "entry", "category": "预约", "title": "展馆早场", "use_date": "2027-04-04",
+      "detail": "改走山路时核对退改。", "preferred": "morning", "when": {"route":["A"]},
+      "options": [{"id": "morning", "title": "早场", "detail": "核对入场凭证。"}]
+    }
+  ],
+  "events": [
+    {"id":"rail", "group":"arrival", "type":"起售", "date":"2027-03-20", "time":"10:00", "use_date":"2027-04-03", "lead_days":14, "title":"出发站车票", "detail":"核售票日历。", "source":"演示时间"},
+    {"id":"hall", "group":"entry", "when":{"route":["A"]}, "type":"预约", "date":"2027-04-01", "use_date":"2027-04-04", "lead_days":3, "title":"展馆预约", "detail":"以当期通知为准。", "source":"演示窗口"},
+    {"id":"wind", "when":{"route":["B"]}, "type":"天气", "date":"2027-04-03", "title":"风力和降温", "detail":"确认步道开放。", "source":"建议行前自查"}
+  ],
+  "packing": [{"id":"gear","title":"徒步装备","when":{"route":["B"]},"items":[{"id":"coat","text":"防风外套"}]}],
+  "questions": [{"id":"choice","title":"第二天想走多远？","detail":"可写明最晚下山时间。"}]
+}

@@ -77,7 +77,8 @@ const hostedWeather=(()=>{
     add(d.region,d.center,d.adcode)
     for(const stop of d.pois||[]){
       const pt=poiCoords(stop)
-      if(pt&&stop.cat!=='hotel'&&!stop.site_only)add(stop.name,[pt.lng,pt.lat],stop.adcode)
+      if(pt&&stop.cat!=='hotel'&&!stop.site_only)add(stop.nav_name||stop.name,[pt.lng,pt.lat],stop.adcode)
+      for(const v of stop.waypoints||[])add(v.name,v.location,v.adcode)
     }
     return [...points.values()]
   }
@@ -101,6 +102,21 @@ const hostedWeather=(()=>{
     if(old)old.replaceWith(box);else target.before(box)
     const el=s=>box.querySelector(s)
     const body=el('.wx-body'),stamp=el('.wx-stamp'),btn=el('.wx-top button'),select=el('select')
+    const stations=(d.weather_links||[]).filter(v=>
+      typeof v.label==='string' && /^https:\/\/www\.nmc\.cn\/publish\/forecast\/[A-Z]{3}\/[a-z0-9_-]+\.html$/.test(v.url));
+    if(stations.length){
+      const links=document.createElement('nav');
+      links.className='wx-public';
+      links.setAttribute('aria-label','中央气象台各地预报');
+      for(const v of stations){
+        const a=document.createElement('a');
+        a.textContent=v.label+'天气 ↗';a.href=v.url;a.target='_blank';a.rel='noopener noreferrer';links.append(a);
+      }
+      body.after(links);
+      if(d.weather_hint){
+        const tip=document.createElement('small');tip.textContent=d.weather_hint;links.after(tip);
+      }
+    }
     const setup=el('.wx-settings'),host=el('[data-host]'),secret=el('[data-key]'),remember=el('[type=checkbox]'),message=el('small[role=status]')
     places.forEach((v,i)=>select.add(new Option(v.label,String(i))))
     select.hidden=places.length===1
@@ -119,7 +135,9 @@ const hostedWeather=(()=>{
       const lead=recent?'今日参考 · '+today.slice(5)+'，行程日尚无预报':'行程日 · '+d.date.slice(5)
       if(!Number.isFinite(delta)||delta<0){btn.hidden=true;stamp.textContent='仅看原计划';return}
       if(!config && !window.AMAP_KEY){
-        btn.hidden=true;stamp.textContent=lead+' · 展开设置接入和风天气';return
+        btn.hidden=true;
+        stamp.textContent=stations.length ? (recent?'行程日尚未进入预报期':'查看当前发布的预报')+
+          ' · 中央气象台，点地名查看' : lead+' · 展开设置接入和风天气';return
       }
       if(!navigator.onLine){stamp.textContent='离线中 · 联网后再查天气和预警';return}
       if(force)reset(config)

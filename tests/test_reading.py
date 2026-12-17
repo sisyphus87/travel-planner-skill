@@ -32,7 +32,7 @@ class ReadingTests(unittest.TestCase):
     def test_public_versions_are_in_sync(self):
         self.day["weather"] = "不应内嵌到离线日卡"
         self.day["weather_decision"] = "预报需要另查"
-        self.day["checklist"] = ["带好随身物品"]
+        self.day["carry"] = ["防风外套"]
         copy = deepcopy(self.trip)
         md, page, flat = render(self.trip)
         self.assertEqual(self.trip, copy)
@@ -42,7 +42,7 @@ class ReadingTests(unittest.TestCase):
         self.assertNotIn("offline_flat.html", page)
         self.assertIn("选好位置", md)
         self.assertIn("散步 &amp; 喝茶 &lt;湖畔&gt;", flat)
-        self.assertIn("带好随身物品", flat)
+        self.assertIn("随身 · 防风外套", flat)
         self.assertIn(self.note["reason"], flat)
         self.assertIn(self.note["reason"], page.split("<noscript>")[1])
         for bad in ("<script", "<details", "xhsdiscover:", "uri.amap.com", "comparison-back\" href",

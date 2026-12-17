@@ -8,7 +8,7 @@ import re
 
 from check_plan import public_only
 from render_guides import day_context, guide_slots, reading_text, slot_html
-from render_checklist import checklist
+from render_checklist import actions, day_options
 from food_guide import food_html
 from render_markdown import _plan_b_items, _price, MODE_LABELS
 from style_guide import ASSETS, style_guide
@@ -34,7 +34,7 @@ def nav(point, *, required=False):
     return f'<a class="flat-nav" href="{escape(url)}">📍导航</a>'
 
 
-def render_day(trip, day, actions=()):
+def render_day(trip, day, actions=(), *, alternate=False):
     slots = guide_slots(day)
     rows = [day_context(day), slot_html(slots[None], interactive=False)]
     if actions:
@@ -62,6 +62,9 @@ def render_day(trip, day, actions=()):
     for p in day["pois"]:
         parts = [f'<div class="tl"><span class="t">{e(p["time"])}</span><div class="b">',
                  f'<b>{e(p["name"])}</b>']
+        if p.get("waypoints"):
+            labels = [p.get("nav_name") or p["name"]] + [v["name"] for v in p["waypoints"]]
+            parts.append('<p class="flat-leg">定位参照 · '+e(" / ".join(labels))+'</p>')
         if p.get("duration_min"):
             parts.append(f'<span class="dur">约 {e(p["duration_min"])} 分钟</span>')
         if p.get("service_no"):
@@ -97,7 +100,11 @@ def render_day(trip, day, actions=()):
     rows.append(f'<nav class="flat-switch"><a href="#overview">↑ 日程速查</a>{more}</nav>')
     meta = " · ".join(str(day[k]) for k in ("date","weekday") if day.get(k))
     subtitle = " · ".join(str(day[k]) for k in ("region","theme") if day.get(k))
-    return f"""<section class="card day" id="day-{number}"><div class="hd"><span class="bdg">D{number}</span>
+    variant = day.get("variant_id", "")
+    if variant:
+        subtitle = f'{variant} · {day["variant_label"]}　{subtitle}'
+    anchor = f'day-{number}' + ("-"+variant if alternate else "")
+    return f"""<section class="card day" data-day="{number}" data-variant="{e(variant)}" id="{e(anchor)}"><div class="hd"><span class="bdg">D{number}</span>
       <span class="dt">{e(meta)}</span><div class="chip">{e(subtitle)}</div></div>
       <div class="bd2">{''.join(rows)}</div></section>"""
 
@@ -125,16 +132,27 @@ def flat_body(trip):
     meta = " · ".join(str(trip[k]) for k in ("date_range", "n_days", "city") if trip.get(k))
     links = "".join(f'<a href="#day-{d["day"]}"><b>D{d["day"]}</b> {e(d.get("date", "")[5:])} '
                     f'{e(d.get("region"))}</a>' for d in days)
-    tasks = list(checklist(trip, include_stops=False))
-    before = task_list(tasks[0][3]) if tasks[0][3] else ""
-    # The timeline itself already contains the automatically generated stop labels.
+    variants = []
+    for day in days:
+        if day.get("variants"):
+            choices = "".join(
+                f'<a href="#day-{day["day"]}{("-"+e(opt["variant_id"])) if i else ""}">'
+                f'{e(opt["variant_id"])} · {e(opt["variant_label"])}</a>'
+                for i,opt in enumerate(day_options(day)))
+            variants.append(f'<p><strong>D{day["day"]}　{e(day["region"])}</strong></p>'
+                            f'<nav class="flat-index">{choices}</nav>')
+    alternatives = '<h3>按方案直达</h3>'+"".join(variants) if variants else ""
     cards = []
-    for d, (_, _, _, items) in zip(days, tasks[1:]):
-        cards.append(render_day(trip, d, items))
+    for d in days:
+        for i, option in enumerate(day_options(d)):
+            cards.append(render_day(trip, option, actions(trip, option), alternate=i>0))
+    if trip.get("edition") == "initial":
+        meta += " · 初版路书 · 预订待确认"
+    budget = render_budget(trip["budget_summary"]) if trip.get("budget_summary") else ""
     return (f'<div class="w"><header><h1>{e(trip.get("trip_name"))}</h1><p class="meta">{e(meta)}</p></header>'
-            f'<main><section class="sec" id="overview"><h2>日程速查</h2><nav class="flat-index">{links}</nav>'
-            f'<h3>出发准备</h3>{before}</section>{"".join(cards)}{food_html(trip)}'
-            f'{render_budget(trip.get("budget_summary") or {})}</main></div>')
+            f'<main><section class="sec" id="overview"><h2>日程速查</h2><nav class="flat-index">{links}</nav>{alternatives}'
+            f'</section>{"".join(cards)}{food_html(trip)}'
+            f'{budget}</main></div>')
 
 
 def render_offline(trip, design=None):

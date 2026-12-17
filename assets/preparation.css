@@ -1,0 +1,93 @@
+body.tp-prep,body:has(.prep-flat){background:#f3f5f1;margin:0;color:var(--ink);font:17px/1.7 system-ui,"PingFang SC",sans-serif}
+#prep,.prep-flat{max-width:1060px;margin:auto;padding:clamp(12px,3vw,28px) clamp(12px,3vw,24px) 88px}
+#prep:empty{display:none}
+#prep .mast{border-radius:22px;background:var(--cover-paper);border:1px solid var(--line);position:relative;overflow:hidden;padding:clamp(20px,3.8vw,38px)}
+#prep .mast::after{content:'';position:absolute;inset:0 0 0 58%;background:var(--cover-art,none) right bottom/contain no-repeat;pointer-events:none}
+#prep .mast>*{position:relative;z-index:1;width:58%}
+#prep .mast h1{font:740 clamp(23px,3.5vw,37px)/1.35 var(--serif,"Songti SC","STSong",serif);margin:7px 0}
+#prep .mast p{font-size:15px;color:#41534d}
+#prep .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+#prep .top .brand{display:flex;gap:9px;align-items:center;font-weight:730;letter-spacing:.045em}
+#prep .brand svg{width:26px;height:26px;color:var(--accent)}
+#prep #stats{display:grid;grid-template-columns:1.1fr .95fr 1.4fr;background:#fff;border-radius:16px;border:1px solid var(--line);margin:14px 0;overflow:hidden}
+#prep #stats>div{padding:16px 20px}
+#prep #stats>div+div{border-left:1px solid var(--line)}
+#prep #stats b{display:block;font-size:21px;line-height:1.3;margin:4px 0 6px;font-variant-numeric:tabular-nums}
+#prep #stats .next b{color:var(--rust)}
+#prep #stats .next{cursor:pointer}
+#prep .rail{display:flex;align-items:center;gap:5px;padding:9px 0;overflow:auto;scrollbar-width:thin;position:sticky;top:0;z-index:5;background:#f3f5f1;box-shadow:0 6px 9px -10px #1d3122}
+#prep .rail button{flex:none;border-radius:12px;border:0;padding-inline:17px;background:transparent}
+#prep .rail button[aria-pressed=true]{background:var(--accent);color:#fff}
+#prep .subhead{margin:17px 2px 13px}
+#prep h2{font:730 24px/1.35 var(--serif,"Songti SC","STSong",serif)}
+#prep h3{font-size:19px;line-height:1.44;margin:4px 0 7px}
+#prep .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:11px;margin:14px 0}
+#prep .option{display:flex;flex-direction:column;padding:15px;border-radius:14px;background:#fbfcfa;border:1px solid var(--line);gap:7px;font-size:15px}
+#prep .option .actions{margin-top:auto;padding-top:8px}
+#prep .option .actions button{min-height:39px}
+#prep .option.active{box-shadow:inset 0 0 0 1px var(--accent);border-color:var(--accent);background:#f1f7f4}
+#prep .option h4{font-size:17px;line-height:1.5;margin:0}
+#prep .option .numbers{color:var(--rust);font-size:18px;font-weight:680}
+#prep .option small{line-height:1.5}
+#prep .order{display:grid;grid-template-columns:minmax(160px,.42fr) minmax(0,1fr);gap:12px;align-items:start;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
+#prep .order textarea{min-height:48px}
+#prep .cal-entry{display:grid;grid-template-columns:132px 1fr;gap:15px;align-items:start}
+#prep .cal-entry .when{display:grid;justify-items:start;gap:6px;color:var(--accent)}
+#prep .cal-entry .when b{font-size:22px;line-height:1.3}
+#prep .cal-entry small{display:block;margin-top:6px}
+#prep .cal-entry h3{margin:0 0 5px}
+#prep .tick{display:flex;align-items:flex-start;gap:12px;font-size:16px;cursor:pointer;min-height:46px;padding-block:10px}
+#prep .tick+.tick{border-top:1px solid var(--line)}
+#prep .tick:has(:checked){color:#526158;text-decoration:line-through}
+#prep .cal-entry:has(:checked) h3{text-decoration:line-through;color:#526158}
+#prep .cal-entry .tick{min-height:0;padding:4px 0;font-size:15px}
+#prep .cal-entry .tick input{margin-left:0}
+#prep .filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 16px}
+#prep .filters select{width:auto}
+#prep .foot{padding:16px 0;border-top:1px solid #cdd6d1}
+#prep .foot p,#prep .tools{margin:9px 0}
+#prep .help{padding:10px 3px;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px}
+#prep .help button{font-size:14px;min-height:36px}
+#prep .more{margin:14px 0 4px}
+#prep .smallnote{font-size:14px;font-weight:500;color:var(--accent)}
+#prep #copy-text{font-family:inherit;min-height:140px}
+.prep-flat{overflow-wrap:anywhere;max-width:850px}
+.prep-flat h1{font-size:28px;line-height:1.45}
+.prep-flat h2{font-size:24px;color:var(--accent);margin:1.4em 0 .5em}
+.prep-flat h3{font-size:19px;margin:.2em 0}
+.prep-flat p{margin:.35em 0}
+.prep-flat ul{padding-left:1.3em}
+.prep-flat li{margin:.45em 0}
+.prep-flat article,.prep-flat header{background:white;border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:12px}
+.prep-flat .marked{border-left:4px solid var(--accent);background:#eef5f1;padding:5px 10px}
+@media(max-width:700px){
+ #prep .mast>*{width:100%}
+ #prep .mast::after{left:46%;opacity:.13}
+ #prep #stats{grid-template-columns:1fr 1fr}
+ #prep #stats>div{padding:12px 14px}
+ #prep #stats .next{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+ #prep #stats .next small{width:100%}
+ #prep #stats b{font-size:17px}
+ #prep #stats .next b{font-size:16px;margin:0}
+ #prep #stats .next span{font-size:14px}
+ #prep .order{grid-template-columns:1fr}
+ #prep .cal-entry{grid-template-columns:1fr;gap:8px}
+ #prep .cal-entry .when{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+ #prep .cal-entry .when b{font-size:19px}
+ #prep .rail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;overflow:visible;padding-block:6px}
+ #prep .rail button{min-height:40px;padding:6px 2px}
+ #prep h2{font-size:22px}
+ #prep .help{font-size:14px}
+ #prep .cal-entry .tick{padding:7px 0}
+}
+@media print{.prep-flat article{break-inside:avoid}body{background:#fff}}
+#prep #cost-details{font-size:15px;margin-top:6px}
+#prep #cost-details summary{cursor:pointer;font-weight:620;color:var(--accent);padding:5px 0}
+#prep #cost-items{background:#fff;border-radius:14px;border:1px solid var(--line);padding:14px}
+#prep #cost-items .between{padding:4px 0;font-variant-numeric:tabular-nums}
+#prep #cost-items .between:has(b){padding-top:8px;color:var(--rust)}
+#prep #cost-items button{padding:3px 0;border:0;min-height:36px;text-align:left}
+#prep .filters label{font-size:15px;gap:6px;min-height:35px}
+#prep details.more summary{color:var(--accent);font-weight:640;cursor:pointer;min-height:38px}
+#prep button.slot-link{display:flex;text-align:left;justify-content:flex-start;margin:10px 0;background:#eef4ee;border-color:#d7e5dc}
+#prep button.slot-link:hover{border-color:var(--accent)}

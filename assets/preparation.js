@@ -1,0 +1,288 @@
+/* Editable preparation. Only the traveller explicitly exports a handoff or backup. */
+(function (P,B) {
+  'use strict';
+  const {esc:e,money,record,chosen,active,today}=B;
+  const root=document.getElementById('prep');
+  const guide=location.protocol==='file:'?root.dataset.guide:'./';
+  const byId=id=>document.getElementById(id);
+  const group=id=>P.groups.find(g=>g.id===id);
+  const other={id:B.custom,title:'另有安排',detail:'按实际订单填写下方备注。回传核对后更新路书，原报价不再计入试算。'};
+  const option=g=>chosen(g.id)===B.custom?other:g.options.find(o=>o.id===chosen(g.id));
+  const tag=id=>id===B.custom?'另有安排':id;
+  const statuses={pending:'待选择',selected:'已选，未订',booked:'已预订',skip:'已略过'};
+  const status=(g,r=record(g.id))=>g.category==='玩法' && r.status==='selected'?'已确定':statuses[r.status];
+  const enabled=g=>active(g) && record(g.id).status!=='skip';
+  const relevant=ev=>active(ev) && (!ev.group || enabled(group(ev.group)));
+  const sort=(a,b)=>(a.date+(a.time||'00:00')).localeCompare(b.date+(b.time||'00:00'));
+  const upcoming=()=>P.events.filter(relevant).sort(sort);
+  const needs=ev=>!B.state.done[ev.id] && !(ev.type==='起售' && ev.group && record(ev.group).status==='booked');
+  const conflict=g=>!active(g) && record(g.id).status==='booked';
+  const sections=['日历','交通','租车','住宿','预约','玩法','行李','反馈'].filter(c=>
+    ['日历','反馈'].includes(c)|| c==='行李' && P.packing.length || P.groups.some(g=>g.category===c));
+  const icons='<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8l8-3 9 3 7-3v20l-7 3-9-3-8 3zM12 5v20M21 8v20"/><path d="M6 20l7-5 4 2 8-7"/></svg>';
+  let view=sections.includes(decodeHash())?decodeHash():'日历',type='全部',pendingOnly=false,allRoutes=false;
+  function decodeHash(){try{return decodeURIComponent(location.hash.slice(1));}catch{return '';}}
+  const price=o=>o.low==null?'':money(o.low)+(o.high!=null && o.high!==o.low?'–'+money(o.high):'');
+  const link=o=>o.url?'<a href="'+e(o.url)+'" target="_blank" rel="noopener noreferrer">'+(o.url.startsWith('https://uri.amap.com/')?'高德定位':o.url.startsWith('https://www.2bulu.com/')?'两步路轨迹':'核对来源')+' ↗</a>':'';
+  const condition=o=>Object.entries(o.when||{}).map(([g,ids])=>
+    e(group(g).title)+' · '+ids.map(id=>e(group(g).options.find(o=>o.id===id).id)).join(' / ')).join('　');
+  const dateText=d=>d.slice(5).replace('-','/');
+  const notesHint=g=>g.category==='住宿'?'实际酒店、房型、入住离店日、总价、取消期限':
+    g.category==='交通'?'实际班次、出行日、起降或发到时刻、行李额、退改':
+    g.category==='租车'?'车型、取还地点与时间、接驳及驾驶人规则':
+    g.category==='玩法'?'分组、强度、会合及想改的地方':'实际预约日期、时段、人数或未约到的处理';
+  root.innerHTML='<div class="top"><span class="brand">'+icons+'行前准备</span><a class="action" href="'+e(guide)+'">打开路书 ↗</a></div>'+
+    '<div class="mast"><div class="eyebrow">'+e(P.as_of)+' 核对　/　'+e(P.revision)+'</div><h1>'+e(P.title)+'</h1><p>'+e(P.intro)+'</p></div>'+
+    '<div id="stats"></div><div class="light" id="cost-note"></div><details id="cost-details"><summary>查看试算明细</summary><div id="cost-items"></div></details><div class="help"><small data-save-message role="status"></small>'+
+    '<button type="button" data-tab="反馈">整理反馈 ↗</button></div><div id="conflicts"></div>'+
+    '<nav class="rail" aria-label="准备分类">'+sections.map(c=>'<button type="button" data-tab="'+c+'">'+c+'</button>').join('')+'</nav>'+
+    '<div id="pane"></div><section class="foot"><div class="tools">'+B.buttons+
+    '<button type="button" data-action="snapshot">保存离线副本</button></div>'+
+    '<p class="quiet">更改只保存在此设备的当前浏览器。换设备前先下载备份，清理浏览器数据会清除本机记录。不要填写证件号、电话、订单号、取票码或支付信息。</p>'+
+    '<p class="quiet">“反馈”用于导出选择和实际安排，手动交给规划助手。设备备份另含账本，仅供自己保管。</p></section>';
+  B.connect(root);
+  function stats(){
+    const gs=P.groups.filter(enabled);
+    let lo=0,hi=0,quotes=0,booked=0,planned=0,den=0;
+    for(const g of gs){
+      const o=option(g),r=record(g.id);
+      if(g.category!=='玩法'){den++;if(r.status==='booked')booked++;}
+      if(r.choice)planned++;
+      if(o.low!=null){lo+=o.low;hi+=o.high??o.low;quotes++;}
+    }
+    const list=upcoming().filter(needs);
+    const first=list.find(v=>v.date>=today()) || list[0];
+    const past=list.filter(v=>v.date<today()).length;
+    byId('stats').innerHTML='<div><small>有报价项合计 · 试算</small><b>'+(quotes?money(lo)+(lo!==hi?'–'+money(hi):''):'待核价')+
+      '</b><small>'+quotes+' 项报价 · '+planned+'/'+gs.length+' 项已选</small></div>'+
+      '<div><small>已预订 / 可预订项</small><b>'+booked+' / '+den+'</b><small>待办提醒 '+list.length+' 项'+(past?' · 已过期 '+past+' 项':'')+'</small></div>'+
+      '<div class="next" role="button" tabindex="0" data-jump="'+e(first?.id||'')+'"><small>下一项提醒 ↗</small><b>'+
+      (first?dateText(first.date)+' '+e(first.time||'当天'):'暂时没有待办')+'</b> <span>'+e(first?.title||'')+'</span></div>';
+    byId('cost-items').innerHTML=['交通','住宿','租车','预约','玩法'].map(cat=>{
+      const priced=gs.filter(g=>g.category===cat&&option(g).low!=null);
+      if(!priced.length)return '';
+      const a=priced.reduce((v,g)=>v+option(g).low,0),b=priced.reduce((v,g)=>v+(option(g).high??option(g).low),0);
+      return '<div class="between"><b>'+cat+'</b><strong>'+money(a)+(a===b?'':'–'+money(b))+'</strong></div>'+
+      priced.map(g=>'<div class="between"><button data-group="'+e(g.id)+'">'+e(g.title)+' · '+e(chosen(g.id))+' ↗</button><span>'+
+        price(option(g))+'</span></div>').join('');
+    }).join('');
+    byId('cost-details').hidden=!quotes;
+    const custom=gs.filter(g=>chosen(g.id)===B.custom).length;
+    byId('cost-note').textContent='未选项按建议组合试算，已略过项不计。'+
+      (custom?custom+' 项另订安排未计入试算。':'')+(P.cost_note||'实付另记。');
+    root.querySelector('[data-save-message]').textContent=B.summary();
+    byId('conflicts').innerHTML=P.groups.filter(conflict).map(g=>'<div class="notice">'+e(g.title)+
+      ' 已登记预订，但当前方案不需要。请核对退改，原记录保留。 <button data-group="'+e(g.id)+'">查看</button></div>').join('');
+  }
+  function card(g){
+    const r=record(g.id),id=e(g.id);
+    const timeline=P.events.filter(v=>v.group===g.id && relevant(v) && ['起售','预约'].includes(v.type)).sort(sort);
+    const reminders=timeline.map(v=>'<button class="slot-link" data-jump="'+e(v.id)+'">'+dateText(v.date)+
+      (v.time?' '+e(v.time):'')+' · '+e(v.type)+(v.lead_days!=null?' · 提前 '+v.lead_days+' 天':'')+
+      '　'+e(v.title)+' ↗</button>').join('');
+    const opts=g.options.map(o=>{
+      const picked=r.choice===o.id && r.status!=='skip',hint=o.id===g.preferred;
+      return '<div class="option'+(picked?' active':'')+'"><div class="between"><span class="tag">'+e(o.id)+(hint?' · 建议':'')+
+        '</span><span class="numbers">'+price(o)+'</span></div><h4>'+e(o.title)+'</h4><div>'+e(o.detail)+'</div>'+
+        (o.source?'<small>'+e(o.source)+'</small>':'')+
+        '<div class="actions"><button data-select="'+id+'" data-opt="'+e(o.id)+'" aria-pressed="'+picked+'">'+
+        (picked?'已选择':'选这项')+'</button>'+link(o)+(o.lookup?'<button data-lookup="'+e(o.lookup)+'">复制店名</button>':'')+'</div></div>';
+    }).join('');
+    const states=['pending','selected',...(g.category==='玩法'?[]:['booked']),...(!B.model.branch_ids.includes(g.id)?['skip']:[])];
+    const selector=states.map(s=>'<option value="'+s+'"'+(r.status===s?' selected':'')+
+      (['selected','booked'].includes(s)&&!r.choice?' disabled':'')+'>'+e(status(g,{status:s}))+'</option>').join('');
+    const ledger=B.state.ledger.filter(a=>a.group===g.id);
+    const total=ledger.reduce((n,a)=>n+a.amount,0);
+    return '<article class="section" id="group-'+id+'" data-card="'+id+'"><div class="between"><span class="eyebrow">'+e(g.use_date)+
+      (g.end_date?' → '+e(g.end_date):'')+'</span><span class="tag">'+e(status(g))+'</span></div>'+
+      '<h3>'+e(g.title)+'</h3><p>'+e(g.detail)+'</p>'+(condition(g)?'<small>适用方案　'+condition(g)+'</small>':'')+
+      (conflict(g)?'<div class="notice">不再匹配当前路线，请先核对旧预订是否需取消。</div>':'')+
+      reminders+'<div class="options">'+opts+'</div>'+
+      (B.canAdd(g)?'<div class="more"><button data-other="'+id+'" aria-pressed="'+(r.choice===B.custom)+'">'+
+        (r.choice===B.custom?'已选 · 另有安排':'选项之外另订')+'</button>'+(r.choice===B.custom?'<p class="light">'+other.detail+'</p>':'')+'</div>':'')+
+      '<div class="order"><label>'+  (g.category==='玩法'?'选择状态':'预订状态')+
+      '<select data-status="'+id+'">'+selector+'</select></label><label>实际安排与备注<textarea data-note="'+id+
+      '" maxlength="1000" rows="2" placeholder="'+e(notesHint(g))+'">'+e(r.note)+'</textarea></label></div>'+
+      '<div class="between more"><small>'+(g.category==='玩法'?'与路书的同日方案联动。':r.choice?'分段购买时，全部订好再标已预订。':'先选择一项，再登记预订。')+
+      '</small>'+(g.category!=='玩法' && r.choice?'<a href="'+e(guide)+'?expense='+encodeURIComponent(g.id)+
+      '#ledger">'+(ledger.length?'账本共 '+money(total)+' · 查看':'去账本记实付')+' ↗</a>':'')+'</div></article>';
+  }
+  function calendar(){
+    const events=allRoutes?[...P.events].sort(sort):upcoming(), list=events.filter(v=>(type==='全部'||type===v.type)&&(!pendingOnly||needs(v)));
+    return '<div class="between subhead"><h2>复核日历</h2><button data-action="calendar">导出当前方案日历</button></div>'+
+      '<p class="light">按北京时间排列。起售提醒与乘车日期分开，经验窗口先核对平台。未选时按建议组合显示。勾选只表示已处理提醒，导出仅含当前方案待办。</p>'+
+      '<div class="filters"><select aria-label="提醒类别" id="event-filter">'+['全部',...new Set(events.map(x=>x.type))].map(t=>
+      '<option'+(t===type?' selected':'')+'>'+e(t)+'</option>').join('')+
+      '</select><label class="tick"><input type="checkbox" id="pending" '+(pendingOnly?'checked':'')+'>只看待办</label><label class="tick"><input type="checkbox" id="all-routes" '+(allRoutes?'checked':'')+'>含其他方案</label><small>'+list.length+' 项</small></div>'+
+      (list.map(v=>'<article class="section cal-entry" id="event-'+e(v.id)+'"><div class="when"><b>'+dateText(v.date)+
+        (v.time?' '+e(v.time):'')+'</b><span class="tag">'+e(v.type)+'</span>'+
+        (v.use_date?'<small>'+dateText(v.use_date)+' 使用 · 提前 '+v.lead_days+' 天</small>':'')+
+        '<label class="tick"><input type="checkbox" data-done="'+e(v.id)+'"'+(relevant(v)?'':' disabled')+(B.state.done[v.id]?' checked':'')+'>'+(relevant(v)?'已处理':'其他方案')+'</label></div>'+
+        '<div><h3>'+e(v.title)+'</h3><p>'+e(v.detail)+'</p><small>'+e(v.source)+'　'+link(v)+'</small>'+
+        (condition(v)?'<small>'+condition(v)+'</small>':'')+(v.group&&active(group(v.group))?'<button class="more" data-group="'+e(v.group)+'">'+
+        e(group(v.group).title)+' · '+e(status(group(v.group)))+' ↗</button>':'')+'</div></article>').join('')||'<div class="section">当前筛选下没有待办。</div>');
+  }
+  function packing(){
+    return '<div class="subhead"><h2>打包行李</h2><p class="light">按当前方案筛选，勾选表示已收进包里。</p></div>'+
+      P.packing.filter(active).map(s=>'<article class="section"><span class="eyebrow">'+condition(s)+'</span><h3>'+e(s.title)+'</h3>'+
+        s.items.map(i=>{const key=s.id+'/'+i.id;return '<label class="tick"><input type="checkbox" data-pack="'+e(key)+'"'+
+          (B.state.packed[key]?' checked':'')+'>'+e(i.text)+'</label>';}).join('')+'</article>').join('');
+  }
+  function feedback(){
+    return '<div class="between subhead"><h2>交给规划助手</h2><button data-action="to-end">去导出 ↓</button></div><section class="section"><h3>还有哪些需要决定</h3>'+
+      '<p class="light">录入实际安排并确认选择。保留待选也可以先更新初版。已订的班次、房型和日期请按实际订单填写，隐去个人信息。</p>'+
+      '<details class="more"><summary>展开选择和预订状态</summary><div id="review-list"></div></details></section>'+
+      P.questions.filter(active).map(q=>'<article class="section"><h3>'+e(q.title)+'</h3><p>'+e(q.detail)+'</p><label class="more">我的反馈'+
+      '<textarea rows="3" data-answer="'+e(q.id)+'" maxlength="1000">'+e(B.state.answers[q.id])+'</textarea></label></article>').join('')+
+      '<section id="export-panel" class="section"><label>补充要求或改订说明<textarea id="feedback" rows="4" maxlength="3000">'+e(B.state.feedback)+'</textarea></label>'+
+      '<div class="tools more"><button class="filled" data-action="handoff">导出给助手的 JSON</button><button data-action="copy">复制文字摘要</button></div>'+
+      '<p class="light more">手动把文件或摘要发给助手，核对后再生成终版。文件含所填备注，不含个人账本。当前网页不会发送内容或代下单。</p>'+
+      '<div id="copy-status" role="status"></div><textarea hidden readonly id="copy-text" aria-label="可复制的反馈摘要"></textarea></section>';
+  }
+  function reviewList(){
+    if(!byId('review-list'))return;
+    byId('review-list').innerHTML=P.groups.filter(g=>active(g)||conflict(g)).map(g=>
+      '<div class="between more"><span>'+e(g.title)+'　'+e(tag(record(g.id).choice||''))+'</span><button data-group="'+e(g.id)+'">'+
+      e(status(g))+' ↗</button></div>').join('');
+  }
+  function render(){
+    stats();
+    root.querySelectorAll('.rail button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===view)));
+    const list=P.groups.filter(g=>g.category===view && (active(g)||conflict(g)));
+    byId('pane').innerHTML=view==='日历'?calendar():view==='行李'?packing():view==='反馈'?feedback():
+      '<div class="subhead"><h2>'+view+'选项</h2><p class="light">建议只供试算。实际订了别的选项，可在备注中写明变更。</p></div>'+
+      (list.map(card).join('')||'<div class="section">此方案没有相关事项。</div>');
+    reviewList();
+    if(B.blocked)root.querySelectorAll('#pane :is(input,textarea,select,button)').forEach(x=>x.disabled=true);
+  }
+  function navigate(tab,target){
+    view=tab;render();
+    try{history.replaceState(null,'','#'+encodeURIComponent(tab));}catch{}
+    const button=root.querySelector('.rail [data-tab="'+tab+'"]');
+    if(button){const rail=button.parentElement;rail.scrollLeft=button.offsetLeft-rail.clientWidth/2+button.offsetWidth/2;}
+    const el=target&&byId(target);
+    (el||byId('pane')).scrollIntoView({block:'start'});
+    window.scrollBy(0,-root.querySelector('.rail').offsetHeight-8);
+  }
+  function handoff(){
+    const records=P.groups.map(g=>({id:g.id,...record(g.id),active:active(g),title:g.title,
+      selected_title:record(g.id).choice?option(g).title:''}));
+    return {format:'travel-feedback/1',trip_id:P.trip_id,revision:P.revision,exported:new Date().toISOString(),
+      records,answers:P.questions.filter(active).map(q=>({id:q.id,title:q.title,text:B.state.answers[q.id]||''})),
+      handled:upcoming().filter(v=>B.state.done[v.id]).map(v=>v.id),feedback:B.state.feedback};
+  }
+  function summary(){
+    const data=handoff();
+    return [P.title+' · '+P.revision+' · '+P.trip_id,...data.records.filter(x=>x.active||x.status==='booked').map(r=>
+      (r.active?'':'【旧预订待核】')+r.title+' · '+status(group(r.id))+(r.choice?' · '+(r.choice===B.custom?'':r.choice+' ')+r.selected_title:'')+(r.note?'　'+r.note:'')),
+      ...data.answers.map(q=>q.title+'　'+(q.text||'待答')),data.feedback].filter(Boolean).join('\n');
+  }
+  function calendarFile(){
+    const escape=s=>s.replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/([;,])/g,'\\$1');
+    function fold(s){
+      const enc=new TextEncoder();let out='',n=0;
+      for(const c of s){const size=enc.encode(c).length;if(n+size>74){out+='\r\n ';n=1;}out+=c;n+=size;}
+      return out;
+    }
+    const stamp=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+    const start=stamp(new Date());
+    const rows=upcoming().filter(needs);
+    if(!rows.length){window.alert('当前方案暂无待办');return;}
+    const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Travel Planner//Preparation//ZH','CALSCALE:GREGORIAN'];
+    for(const v of rows){
+      const d=new Date(v.date+'T'+(v.time||'09:00')+':00+08:00');
+      lines.push('BEGIN:VEVENT','UID:'+P.trip_id+'-'+v.id+'@travel-planner','DTSTAMP:'+start,
+        'DTSTART:'+stamp(d),'DTEND:'+stamp(new Date(d.getTime()+1800000)),
+        'SUMMARY:'+escape('【'+v.type+'】'+v.title),
+        'DESCRIPTION:'+escape((v.time?'':'09:00 为自查提醒。')+v.detail+' '+v.source+
+          (v.use_date?' · 使用日 '+v.use_date:'')),
+        'BEGIN:VALARM','TRIGGER:-PT10M','ACTION:DISPLAY','DESCRIPTION:'+escape(v.title),'END:VALARM','END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    B.download('行前待办-'+today()+'.ics',lines.map(fold).join('\r\n')+'\r\n','text/calendar');
+  }
+  function snapshot(){
+    const copy=byId('prep-static').content.firstElementChild.cloneNode(true);
+    function add(el,txt){
+      const p=document.createElement('p');p.className='marked';p.textContent=txt;el.append(p);
+    }
+    add(copy.querySelector('header'),'本机保存于 '+today()+' · 下列勾选及实际安排仅供本人使用');
+    for(const el of copy.querySelectorAll('[data-prep]')){
+      const g=group(el.dataset.prep), r=record(g.id);
+      if(!active(g)&&!conflict(g)){el.remove();continue;}
+      const row=Array.from(el.querySelectorAll('[data-option]')).find(x=>x.dataset.option===r.choice);
+      if(row)row.classList.add('marked');
+      add(el,(conflict(g)?'原预订待退改 · ':'')+status(g)+' '+tag(r.choice)+'　'+r.note);
+    }
+    for(const el of copy.querySelectorAll('[data-event]')){
+      const id=el.dataset.event;
+      if(!upcoming().some(v=>v.id===id))el.remove();
+      else if(B.state.done[id])add(el,'已处理');
+    }
+    for(const el of copy.querySelectorAll('[data-kit]')){
+      if(!active(P.packing.find(s=>s.id===el.dataset.kit)))el.remove();
+    }
+    for(const el of copy.querySelectorAll('[data-pack]')){
+      if(B.state.packed[el.dataset.pack])el.prepend('✓ ');
+    }
+    for(const el of copy.querySelectorAll('[data-question]')){
+      const id=el.dataset.question;
+      if(!active(P.questions.find(x=>x.id===id)))el.remove();
+      else if(B.state.answers[id])add(el,B.state.answers[id]);
+    }
+    if(B.state.feedback)add(copy,B.state.feedback);
+    B.offline(copy,'行前准备',document.querySelector('head style').textContent);
+  }
+  root.addEventListener('input',ev=>{
+    const t=ev.target,d=t.dataset;
+    if(d.note)B.update(s=>{s.records[d.note]={...record(d.note),note:t.value};},'note');
+    if(d.answer)B.update(s=>{s.answers[d.answer]=t.value;},'note');
+    if(t.id==='feedback')B.update(s=>{s.feedback=t.value;},'note');
+  });
+  root.addEventListener('change',ev=>{
+    const t=ev.target,d=t.dataset;
+    if(d.status){
+      const prev=record(d.status);
+      if(prev.status==='booked' && !confirm('修改网页中的预订记录？平台订单不会随之更改。')){t.value=prev.status;return;}
+      if(!B.update(s=>{s.records[d.status]={...prev,status:t.value,choice:['pending','skip'].includes(t.value)?'':prev.choice};},'status'))render();
+    }
+    if(d.done)B.update(s=>{s.done[d.done]=t.checked;},'done');
+    if(d.pack)B.update(s=>{s.packed[d.pack]=t.checked;},'pack');
+    if(t.id==='event-filter'){type=t.value;render();}
+    if(t.id==='pending'){pendingOnly=t.checked;render();}
+    if(t.id==='all-routes'){allRoutes=t.checked;render();}
+  });
+  root.addEventListener('keydown',ev=>{
+    if(ev.target.matches('[data-jump]')&&['Enter',' '].includes(ev.key)){ev.preventDefault();ev.target.click();}
+  });
+  root.addEventListener('click',async ev=>{
+    const btn=ev.target.closest('button,[data-jump]');if(!btn)return;
+    const d=btn.dataset;
+    if(d.tab)navigate(d.tab);
+    if(d.group)navigate(group(d.group).category,'group-'+d.group);
+    if(d.jump!=null){pendingOnly=false;allRoutes=false;type='全部';navigate('日历','event-'+d.jump);}
+    if(d.select)B.select(d.select,d.opt);
+    if(d.other && B.select(d.other,B.custom)){
+      const field=byId('group-'+d.other).querySelector('[data-note]');
+      field.focus({preventScroll:true});field.scrollIntoView({block:'center'});
+    }
+    if(d.lookup){
+      try{await navigator.clipboard.writeText(d.lookup);btn.textContent='店名已复制';}
+      catch{window.prompt('复制完整店名后到订房平台查找',d.lookup);}
+    }
+    if(d.action==='to-end')byId('export-panel').scrollIntoView({block:'center'});
+    if(d.action==='handoff')B.download('行前反馈-'+today()+'.json',JSON.stringify(handoff(),null,2));
+    if(d.action==='copy'){
+      const txt=summary();
+      try{await navigator.clipboard.writeText(txt);byId('copy-status').textContent='已复制，发给助手前请核对。';}
+      catch{const box=byId('copy-text');box.hidden=false;box.value=txt;box.select();byId('copy-status').textContent='请复制下方文字。';}
+    }
+    if(d.action==='calendar')calendarFile();
+    if(d.action==='snapshot')snapshot();
+  });
+  B.on(reason=>{
+    if(['note','pack'].includes(reason))return;
+    if(reason==='done' && !pendingOnly)stats();else render();
+  });
+  render();
+})(window.prepData,window.TravelBook);
