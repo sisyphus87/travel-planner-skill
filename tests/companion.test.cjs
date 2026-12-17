@@ -155,3 +155,104 @@ test('ledger cents, refund, edit, undo, safe CSV, device transfer and changed re
   assert.equal(await other.locator('#book-total').innerText(),'¥29.35')
   assert.deepEqual(errors,[])
 })
+
+const storageKey='travel-planner:book:v1:example-paired'
+async function oldDevice(device,raw){
+  const ctx=await device()
+  const road=await ctx.newPage()
+  await road.goto(site)
+  await road.evaluate(([k,s])=>localStorage.setItem(k,s),[storageKey,raw])
+  await road.goto(site+'?new#day-2')
+  return road
+}
+const stored=p=>p.evaluate(k=>localStorage.getItem(k),storageKey)
+const variant=(p,id)=>p.locator('#variant-picker [data-variant='+id+']')
+
+test('automatic upgrade leaves the original untouched until a write and shares the selected day',async t=>{
+  const {device,r,dialogs,errors}=await setup(t)
+  const old=await r.evaluate(()=>window.TravelBook.state)
+  old.revision='r0'
+  old.records={
+    former:{choice:'old',status:'selected',note:'discard'},
+    route:{choice:'B',status:'selected',note:''},
+    arrival:{choice:'train',status:'booked',note:'valid'},
+    room:{choice:'gone',status:'booked',note:'<b>private</b>'}
+  }
+  old.packed={'gear/coat':true,'old/coat':true}
+  old.answers={choice:'keep',gone:'discard'}
+  old.done={rail:true,other:true}
+  old.ledger=[{id:'order-1',amount:12345,date:'2027-04-03',category:'住宿',title:'实付',payer:'',group:'room',option:'gone'}]
+  const raw=JSON.stringify(old)
+  const road=await oldDevice(device,raw)
+  const prep=await road.context().newPage()
+  await prep.goto(site+'prepare.html')
+  assert.equal(await stored(road),raw)
+  assert.equal(await variant(road,'B').getAttribute('aria-pressed'),'true')
+  assert.equal(await prep.locator('#conflicts b').count(),0)
+  assert.match(await prep.locator('#conflicts').innerText(),/room.*gone.*private/)
+  await variant(road,'A').click()
+  await prep.waitForFunction(()=>window.TravelBook.chosen('route')==='A')
+  assert.deepEqual(dialogs,[])
+  await road.reload()
+  assert.equal(await variant(road,'A').getAttribute('aria-pressed'),'true')
+  const saved=JSON.parse(await stored(road))
+  assert.deepEqual(saved.records,{route:{choice:'A',status:'selected',note:''},arrival:old.records.arrival})
+  assert.deepEqual(saved.packed,{'gear/coat':true})
+  assert.deepEqual(saved.answers,{choice:'keep'})
+  assert.deepEqual(saved.done,{rail:true})
+  assert.deepEqual(saved.ledger,[{...old.ledger[0],group:'',option:''}])
+  assert.equal(saved.retiredBookings.length,1)
+  assert.equal(await download(prep,'[data-copy=update]'),raw)
+  await choose(prep,'反馈')
+  assert.doesNotMatch(await download(prep,'[data-action=handoff]'),/private|retiredBookings|实付/)
+  assert.match(await download(prep,'[data-action=snapshot]'),/旧预订待核.*&lt;b&gt;private/)
+  await choose(prep,'玩法')
+  await prep.locator('[data-opt=B]').click()
+  const before=await stored(prep)
+  await prep.locator('[data-restart]').click()
+  const reset=JSON.parse(await stored(prep))
+  assert.deepEqual(reset.records,{arrival:old.records.arrival})
+  assert.deepEqual(reset.ledger,saved.ledger)
+  assert.deepEqual(reset.retiredBookings,saved.retiredBookings)
+  for(const key of ['done','packed','answers','checks']) assert.deepEqual(reset[key],{})
+  assert.equal(await download(prep,'[data-copy=reset]'),before)
+  await prep.locator('[data-reviewed]').click()
+  assert.equal(await prep.locator('[data-reviewed]').count(),0)
+  assert.equal(JSON.parse(await stored(prep)).retiredBookings,undefined)
+  assert.deepEqual(errors,[])
+})
+
+test('unreadable local data never blocks switching, nor is it overwritten before confirmation',async t=>{
+  const {device,dialogs,errors}=await setup(t)
+  const raw='{bad'
+  const road=await oldDevice(device,raw)
+  await variant(road,'B').click()
+  assert.equal(await variant(road,'B').getAttribute('aria-pressed'),'true')
+  assert.match(await road.locator('#variant-picker').innerText(),/仅本页/)
+  assert.equal(await stored(road),raw)
+  assert.deepEqual(dialogs,[])
+  await road.locator('#book-open').click()
+  assert.equal(await download(road,'[data-original]'),raw)
+  await road.locator('[data-restart]').click()
+  assert.equal(await download(road,'[data-copy=reset]'),raw)
+  await road.locator('#ledger-close').click()
+  await variant(road,'B').click()
+  await road.reload()
+  assert.equal(await variant(road,'B').getAttribute('aria-pressed'),'true')
+  assert.deepEqual(errors,[])
+})
+
+test('storage quota failure keeps a usable day and the exact previous record',async t=>{
+  const {device,r,dialogs,errors}=await setup(t)
+  const old=await r.evaluate(()=>window.TravelBook.state)
+  old.records.former={status:'selected',choice:'gone',note:''}
+  const raw=JSON.stringify(old)
+  const road=await oldDevice(device,raw)
+  await road.evaluate(()=>{Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}})
+  await variant(road,'B').click()
+  assert.equal(await variant(road,'B').getAttribute('aria-pressed'),'true')
+  assert.match(await road.locator('#variant-picker').innerText(),/仅本页/)
+  assert.equal(await stored(road),raw)
+  assert.deepEqual(dialogs,[])
+  assert.deepEqual(errors,[])
+})

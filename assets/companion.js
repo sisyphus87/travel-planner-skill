@@ -22,11 +22,15 @@ window.TravelBook = (function (model) {
   const categories = ['交通','住宿','餐饮','门票','租车','油费路桥','向导接驳','装备','购物','其他'];
   const assert = (ok,msg) => { if(!ok) throw Error(msg || '文件格式不完整，请重新导出'); };
   const sameKeys = (o,list) => object(o) && Object.keys(o).every(k=>list.includes(k));
-  const verify = (s, migrate=false) => {
-    assert(sameKeys(s,Object.keys(initial())) && s.format==='travel-book/1','请使用“设备备份”文件');
+  const verify = s => {
+    assert(sameKeys(s,[...Object.keys(initial()),'retiredBookings']) && s.format==='travel-book/1','请使用“设备备份”文件');
     assert(s.trip_id===model.trip_id,'这是另一趟行程的备份');
-    const old = s.revision!==model.revision;
-    assert(!old || migrate,'备份版本与网页不同，请先核对变更');
+    assert(s.revision===model.revision,'备份版本与网页不同，请先核对变更');
+    if(s.retiredBookings!==undefined){
+      assert(Array.isArray(s.retiredBookings) && s.retiredBookings.every(r=>
+        sameKeys(r,['id','choice','note','revision']) && str(r.id,64) && str(r.choice,64) &&
+        str(r.note) && str(r.revision,64)),'旧预订记录格式不正确');
+    }
     assert(str(s.feedback,3000) && str(s.changed,45) && str(s.revision,64));
     for (const [field,keys] of [['done',model.events],['packed',model.packing],['answers',model.questions]]) {
       assert(object(s[field]));
@@ -62,10 +66,10 @@ window.TravelBook = (function (model) {
     }
     return s;
   };
-  // Import old device data only after validation. Never infer that a replacement was booked.
+  // Project an older record onto this itinerary. Never infer a replacement booking.
   function project(raw) {
     assert(object(raw) && raw.format==='travel-book/1' && raw.trip_id===model.trip_id &&
-      str(raw.revision,64) && raw.revision!==model.revision,'请选择同一行程其他版本的设备备份');
+      str(raw.revision,64),'请选择同一行程的设备备份');
     const s=JSON.parse(JSON.stringify(raw)), changes=[];
     for(const [k,ids] of [['done',model.events],['packed',model.packing],['answers',model.questions]]){
       assert(object(s[k]));
@@ -80,6 +84,11 @@ window.TravelBook = (function (model) {
       if(!g || r.choice && !validChoice(g,r.choice) ||
          r.status==='booked' && g.category==='玩法' || r.status==='skip' && model.branch_ids.includes(id)){
         changes.push(id+(r.status==='booked'?'（曾订，请核退改）':''));
+        if(r.status==='booked'){
+          if(s.retiredBookings===undefined)s.retiredBookings=[];
+          assert(Array.isArray(s.retiredBookings));
+          s.retiredBookings.push({id,choice:r.choice,note:r.note,revision:raw.revision});
+        }
         delete s.records[id];
       }
     }
@@ -93,22 +102,26 @@ window.TravelBook = (function (model) {
     s.revision=model.revision;
     return {incoming:verify(s),changes};
   }
-  let state=initial(), version='', enabled=true, notice='', original='', blocked=false;
+  let state=initial(), version='', enabled=true, notice='', migrating=false, unreadable=false;
   const listeners=new Set();
   function read(){
-    try {original=localStorage.getItem(key)||'';}
+    try {version=localStorage.getItem(key)||'';}
     catch {enabled=false;notice='浏览器限制保存，关闭前请下载设备备份。';return;}
-    version=original;blocked=false;notice='';
-    if(!original){state=initial();return;}
+    migrating=false;unreadable=false;notice='';state=initial();
+    if(!version)return;
     try {
-      const parsed=JSON.parse(original);
-      state=verify(parsed,true);
-      if(state.revision!==model.revision){
-        notice='路书已更新，旧版选择和账目保留。请核对票面和日期后再修改。';
+      const parsed=JSON.parse(version);
+      // Project local identifiers even when a publisher reused a revision.
+      // Do not rewrite storage on page load. Cached versions may still be open.
+      const {incoming,changes}=project(parsed);
+      state=incoming;
+      migrating=parsed.revision!==model.revision || changes.length>0;
+      if(migrating){
+        notice='已沿用有效记录，旧选项失效时采用新版建议。';
       }
     } catch {
-      blocked=true;
-      notice='本机旧记录已保护。请先保存设备备份，再从当前页底部或账本导入。备份只供自己保管。';
+      unreadable=true;
+      notice='旧记录无法读取，原件保留。可临时切换方案，或在账本或准备页底部按新版重新开始。';
     }
   }
   read();
@@ -116,7 +129,8 @@ window.TravelBook = (function (model) {
   const chosen = id => record(id).choice || group(id)?.preferred;
   const active = item => Object.entries(item.when || {}).every(([id,allowed])=>
     record(id).status!=='skip' && allowed.includes(chosen(id)) && active(group(id)));
-  const summary = () => notice || (state.changed ? '已保存在此浏览器 · '+new Date(state.changed).toLocaleString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : '仅保存在此浏览器，换设备请导入备份');
+  const summary = () => (notice || (state.changed ? '已保存在此浏览器 · '+new Date(state.changed).toLocaleString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : '仅保存在此浏览器，换设备请导入备份'))+
+    (state.retiredBookings?.length?' 有 '+state.retiredBookings.length+' 项旧预订，请在行前准备核对。':'');
   function notify(reason='change'){
     document.querySelectorAll('[data-save-message]').forEach(el=>el.textContent=summary());
     listeners.forEach(fn=>fn(reason));
@@ -126,13 +140,11 @@ window.TravelBook = (function (model) {
     try{
       const raw=localStorage.getItem(key)||'';
       if(raw===version)return;
-      if(!raw)state=initial();
       read();
       notify('external');
     }catch{enabled=false;notice='无法同步其他标签页，请先导出备份。';notify('warning');}
   }
-  function update(fn,reason='change',restoreBackup=false){
-    if(blocked&&!restoreBackup){window.alert(notice);return false;}
+  function update(fn,reason='change',replace=''){
     if(enabled) {
       try{
         if((localStorage.getItem(key)||'')!==version){
@@ -140,22 +152,24 @@ window.TravelBook = (function (model) {
         }
       }catch{enabled=false;}
     }
-    const copy=restoreBackup?initial():JSON.parse(JSON.stringify(state));
+    const copy=replace?initial():JSON.parse(JSON.stringify(state));
     fn(copy);
     copy.revision=model.revision;
     copy.changed=new Date().toISOString();
     try{verify(copy);}catch(e){window.alert(e.message);return false;}
-    if(enabled){
+    if(enabled && (!unreadable || replace)){
       try{
         const raw=JSON.stringify(copy);
-        if(restoreBackup && version && version!==raw) localStorage.setItem(key+':before-restore',version);
-        localStorage.setItem(key,raw);version=raw;notice='';
+        // Back up the exact original before the first write. Never touch another trip.
+        if((replace||migrating) && version && version!==raw)
+          localStorage.setItem(key+':before-'+(replace||'update'),version);
+        localStorage.setItem(key,raw);version=raw;notice='';migrating=false;unreadable=false;
       }catch{
-        if(restoreBackup){window.alert('浏览器空间不足，原记录保留，未导入。');return false;}
+        if(replace){window.alert('浏览器无法保存，原记录保留，未执行替换。');return false;}
         enabled=false;
       }
     }
-    state=copy;blocked=false;
+    state=copy;
     if(!enabled)notice='本次修改只在当前页面有效，离开前请下载设备备份。';
     notify(reason);
     return true;
@@ -178,7 +192,17 @@ window.TravelBook = (function (model) {
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
   function backup(){
-    download('旅行设备备份-'+today()+'.json',blocked?original:JSON.stringify(state,null,2));
+    download('旅行设备备份-'+today()+'.json',JSON.stringify(state,null,2));
+  }
+  function restart(){
+    const message=unreadable?'旧记录无法读取，将先在本机保留原件。':
+      '保留账本、已订项目和待核旧预订。';
+    if(!confirm('按新版重新开始？'+message+'将重置本次行程的未订选择及其备注、勾选和反馈。平台订单不变。'))return;
+    update(s=>{
+      s.ledger=state.ledger;
+      s.records=Object.fromEntries(Object.entries(state.records).filter(([,r])=>r.status==='booked'));
+      if(state.retiredBookings)s.retiredBookings=state.retiredBookings;
+    },'external','reset');
   }
   async function restore(file){
     if(!file)return;
@@ -188,26 +212,39 @@ window.TravelBook = (function (model) {
       const older=object(raw)&&raw.revision!==model.revision;
       const {incoming,changes}=older?project(raw):{incoming:verify(raw),changes:[]};
       const summary=older?'旧版本，仅沿用相同编号的有效项目。请核对日期、订单和改线。'+
-        (changes.length?'以下记录或关联仅保存在原件中，'+changes.slice(0,12).join('、')+(changes.length>12?'等。':'。'):'')+'\n':'';
+        (changes.length?'下列旧项目不再关联，已订项目另列待核。'+changes.slice(0,12).join('、')+(changes.length>12?'等。':'。'):'')+'\n':'';
       if(!confirm(summary+'导入 '+Object.keys(incoming.records).length+' 项选择和 '+incoming.ledger.length+' 笔账目？'+
-        (state.changed||blocked?'将替换当前记录，可另存上次导入前的副本。':'')))return;
-      update(s=>Object.assign(s,incoming),'external',true);
+        (state.changed||unreadable?'将替换当前记录，可另存上次导入前的副本。':'')))return;
+      update(s=>Object.assign(s,incoming),'external','restore');
     }catch(e){window.alert(e instanceof SyntaxError?'文件无法读取，请核对 JSON':e.message);}
   }
-  const buttons = '<button type="button" data-export>设备备份</button><button type="button" data-import>导入备份</button><button type="button" data-prior hidden>上次导入前的副本</button><input hidden type="file" accept="application/json,.json" data-restore>';
+  const buttons = '<button type="button" data-export>设备备份</button><button type="button" data-import>导入备份</button>'+
+    '<button type="button" data-prior data-copy="restore" hidden>上次导入前的副本</button>'+
+    '<button type="button" data-copy="update" hidden>更新前的副本</button>'+
+    '<button type="button" data-copy="reset" hidden>重置前的副本</button>'+
+    '<button type="button" data-original hidden>保存旧记录原件</button>'+
+    '<button type="button" data-restart class="warning">按新版重新开始</button>'+
+    '<input hidden type="file" accept="application/json,.json" data-restore>';
   function connect(root){
     const file=root.querySelector('[data-restore]');
     root.querySelector('[data-import]').onclick=()=>file.click();
     root.querySelector('[data-export]').onclick=backup;
-    const prior=root.querySelector('[data-prior]');
+    root.querySelector('[data-restart]').onclick=restart;
+    const original=root.querySelector('[data-original]');
+    original.onclick=()=>download('旅行旧记录-'+today()+'.json',version);
+    const copies=root.querySelectorAll('[data-copy]');
+    const snapshot=btn=>localStorage.getItem(key+':before-'+btn.dataset.copy);
     const refresh=()=>{
-      try{prior.hidden=!localStorage.getItem(key+':before-restore');}catch{prior.hidden=true;}
+      original.hidden=!unreadable && !migrating;
+      for(const btn of copies){
+        try{btn.hidden=!snapshot(btn);}catch{btn.hidden=true;}
+      }
     };
     refresh();listeners.add(refresh);
-    prior.onclick=()=>{
+    for(const btn of copies)btn.onclick=()=>{
       try{
-        const data=localStorage.getItem(key+':before-restore');
-        if(data)download('旅行设备备份-导入前-'+today()+'.json',data);
+        const data=snapshot(btn);
+        if(data)download('旅行设备备份-'+btn.textContent+'-'+today()+'.json',data);
       }catch{window.alert('此浏览器已限制访问旧记录。');}
     };
     file.onchange=async()=>{await restore(file.files[0]);file.value='';};
@@ -230,5 +267,5 @@ window.TravelBook = (function (model) {
   window.addEventListener('storage',ev=>{if(ev.key===key||ev.key===null)loadLatest();});
   window.addEventListener('pageshow',loadLatest);
   return {get state(){return state;},model,custom,canAdd,record,chosen,active,group,esc,money,parseMoney,categories,select,
-    get blocked(){return blocked;},today,download,buttons,connect,offline,summary,update,on(fn){listeners.add(fn);}};
+    get temporary(){return !enabled||unreadable;},today,download,buttons,connect,offline,summary,update,on(fn){listeners.add(fn);}};
 })(window.travelSchema);

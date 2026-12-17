@@ -17,6 +17,7 @@
   const upcoming=()=>P.events.filter(relevant).sort(sort);
   const needs=ev=>!B.state.done[ev.id] && !(ev.type==='起售' && ev.group && record(ev.group).status==='booked');
   const conflict=g=>!active(g) && record(g.id).status==='booked';
+  const retiredLabel=r=>'旧预订待核 · '+r.revision+' · '+r.id+' / '+tag(r.choice)+(r.note?'　'+r.note:'');
   const sections=['日历','交通','租车','住宿','预约','玩法','行李','反馈'].filter(c=>
     ['日历','反馈'].includes(c)|| c==='行李' && P.packing.length || P.groups.some(g=>g.category===c));
   const icons='<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8l8-3 9 3 7-3v20l-7 3-9-3-8 3zM12 5v20M21 8v20"/><path d="M6 20l7-5 4 2 8-7"/></svg>';
@@ -72,7 +73,9 @@
       (custom?custom+' 项另订安排未计入试算。':'')+(P.cost_note||'实付另记。');
     root.querySelector('[data-save-message]').textContent=B.summary();
     byId('conflicts').innerHTML=P.groups.filter(conflict).map(g=>'<div class="notice">'+e(g.title)+
-      ' 已登记预订，但当前方案不需要。请核对退改，原记录保留。 <button data-group="'+e(g.id)+'">查看</button></div>').join('');
+      ' 已登记预订，但当前方案不需要。请核对退改，原记录保留。 <button data-group="'+e(g.id)+'">查看</button></div>').join('')+
+      (B.state.retiredBookings||[]).map((r,i)=>'<div class="notice">'+e(retiredLabel(r))+
+        '<br>新版已移除此选项，请核对原订单。此记录仅供本人查看。 <button data-reviewed="'+i+'">已核对</button></div>').join('');
   }
   function card(g){
     const r=record(g.id),id=e(g.id);
@@ -153,7 +156,6 @@
       '<div class="subhead"><h2>'+view+'选项</h2><p class="light">建议只供试算。实际订了别的选项，可在备注中写明变更。</p></div>'+
       (list.map(card).join('')||'<div class="section">此方案没有相关事项。</div>');
     reviewList();
-    if(B.blocked)root.querySelectorAll('#pane :is(input,textarea,select,button)').forEach(x=>x.disabled=true);
   }
   function navigate(tab,target){
     view=tab;render();
@@ -207,6 +209,7 @@
       const p=document.createElement('p');p.className='marked';p.textContent=txt;el.append(p);
     }
     add(copy.querySelector('header'),'本机保存于 '+today()+' · 下列勾选及实际安排仅供本人使用');
+    for(const r of B.state.retiredBookings||[])add(copy.querySelector('header'),retiredLabel(r));
     for(const el of copy.querySelectorAll('[data-prep]')){
       const g=group(el.dataset.prep), r=record(g.id);
       if(!active(g)&&!conflict(g)){el.remove();continue;}
@@ -258,6 +261,12 @@
   root.addEventListener('click',async ev=>{
     const btn=ev.target.closest('button,[data-jump]');if(!btn)return;
     const d=btn.dataset;
+    if(d.reviewed!=null && confirm('已核对原订单？仅移除此条待核提醒，不会修改平台订单和账本。')){
+      B.update(s=>{
+        s.retiredBookings.splice(Number(d.reviewed),1);
+        if(!s.retiredBookings.length)delete s.retiredBookings;
+      });
+    }
     if(d.tab)navigate(d.tab);
     if(d.group)navigate(group(d.group).category,'group-'+d.group);
     if(d.jump!=null){pendingOnly=false;allRoutes=false;type='全部';navigate('日历','event-'+d.jump);}

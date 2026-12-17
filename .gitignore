@@ -39,6 +39,7 @@ service.lock
 *.feedback.json
 行前反馈-*.json
 旅行设备备份-*.json
+旅行旧记录-*.json
 旅行账本-*.csv
 行前待办-*.ics
 旅行路书-*.html

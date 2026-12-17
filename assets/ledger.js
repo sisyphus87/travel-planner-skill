@@ -40,7 +40,7 @@ function initBook(){
     const r=B.record(day.choice_id);
     const labels=all(day).slice().sort((a,b)=>a.variant_id.localeCompare(b.variant_id,undefined,{numeric:true}));
     panel.innerHTML='<span class="eyebrow">当日方案</span><small>'+
-      (preview&&n===hashDay?'扫码预览 · 未改动选择':r.status==='booked'?'已登记预订':r.choice?'已保存在此浏览器':'建议方案 · 可以切换')+
+      (preview&&n===hashDay?'扫码预览 · 未改动选择':B.temporary?'仅本页有效 · 可切换':r.status==='booked'?'已登记预订':r.choice?'已保存在此浏览器':'建议方案 · 可以切换')+
       '</small><div class="actions">'+labels.map(opt=>'<button type="button" data-variant="'+e(opt.variant_id)+
         '" aria-pressed="'+(opt.variant_id===d.variant_id)+'">'+e(opt.variant_id)+'　'+e(opt.variant_label)+'</button>').join('')+
       '</div><div class="choice-summary">'+e(d.variant_summary||'')+'</div>';
