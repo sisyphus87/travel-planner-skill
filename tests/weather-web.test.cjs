@@ -145,9 +145,10 @@ test('alerts and comparable temperatures pop on refresh, cancel/expired/negated 
 test('far dates label local conditions, request detail on demand, and only interrupt explicit refresh',async t=>{
   const today='2026-08-01', then=today+'T09:00:00+08:00'
   const {p,f,wx,dialog,update,ready}=await fixture(t,{stamp:then,days:[daily(today,8,20)],
-    alerts:[{...warning,issuedTime:then}]})
+    alerts:[{...warning,issuedTime:then,senderName:'城东区气象台',headline:'城东区气象台发布大雾黄色预警'}]})
   assert.match(await wx.innerText(),/今日参考 08\/01/)
   assert.equal(await dialog.count(),0)
+  assert.equal(await wx.locator('.wx-risk').innerText(),'今日 · 大雾黄色预警 ›')
   assert.equal(f.calls.length,3)
   assert.ok(!f.calls.some(v=>/hourly|minutely/.test(v.route)))
   await wx.locator('.wx-open').click()
@@ -156,6 +157,7 @@ test('far dates label local conditions, request detail on demand, and only inter
   assert.match(await wx.innerText(),/09\/18 暂无预报/)
   await update()
   assert.match(await dialog.innerText(),/预报尚未发布/)
+  assert.match(await dialog.innerText(),/城东区气象台发布大雾黄色预警/)
   await dialog.getByText('知道了').click()
   await p.reload()
   await ready()

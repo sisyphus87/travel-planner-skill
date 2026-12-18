@@ -41,7 +41,10 @@ function wxRisks(p,date,offset){
         /解除|取消|撤销|演练|测试/.test(w.headline))continue
       const when=(start>now?wxTime(start)+' 生效':'')+(w.expireTime?' 至 '+wxTime(end):'')
       const title=w.headline.includes(w.senderName)?w.headline:w.senderName+' · '+w.headline
-      risks.push({title,note:when.trim().replace(/^至 /,'有效至 '),issued:w.issuedTime})
+      // The collapsed button names the hazard. Keep the full issuer and bulletin in the dialog and details.
+      const summary=w.headline.startsWith(w.senderName)
+        ? w.headline.slice(w.senderName.length).replace(/^\s*(?:发布|继续发布)\s*/,''):w.headline
+      risks.push({title,summary:summary||title,note:when.trim().replace(/^至 /,'有效至 '),issued:w.issuedTime})
     }
   }
   const q=p.daily, drop=q?.drop
@@ -230,7 +233,8 @@ function mountWeather(d){
     el('.wx-attribution').textContent=[...new Set(credits)].filter(x=>x!==wxCredit).join(' · ')
     if(!warnings.length){risk.hidden=true;close();return}
     const first=warnings[0]
-    risk.textContent=(reference&&!first.title.startsWith('明天')?'今日 · ':'')+first.title+(warnings.length>1?' 等 '+warnings.length+' 项':'')+' ›'
+    risk.textContent=(reference&&!first.title.startsWith('明天')?'今日 · ':'')+(first.summary||first.title)+
+      (warnings.length>1?' 等 '+warnings.length+' 项':'')+' ›'
     risk.hidden=false
     el('.wx-where').textContent=(data.points.length>1?d.region:title)+' · '+wxDay(date)+(reference?' 今日参考':'')
     el('#wx-reasons').innerHTML=warnings.map(w=>'<p><strong>'+esc((data.points.length>1?w.place+' · ':'')+w.title)+'</strong>'+

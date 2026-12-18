@@ -27,7 +27,7 @@
   @keyframes wx-turn { to { transform:rotate(360deg) } }
 }
 .wx .wx-risk,.wx-alert,.wx-caution { color:#803516; background:#fff0d7; border-radius:8px; }
-.wx .wx-risk { padding:6px 12px; margin:2px 0 4px; width:100%; font-weight:620; text-align:left; font-size:16px; }
+.wx .wx-risk { padding:6px 12px; margin:2px 0 4px; width:100%; font-weight:620; text-align:left; text-wrap:balance; font-size:16px; }
 .wx-risk::before { content:'!'; display:inline-grid; place-content:center; width:19px; height:19px; border:1.5px solid; border-radius:50%; margin-right:8px; font:bold 14px/1 sans-serif; }
 .wx #wx-more { border-top:1px solid var(--line-strong); margin:6px; padding-top:10px; }
 .wx select { width:100%; max-width:100%; min-width:0; text-overflow:ellipsis; padding:6px 10px; margin-bottom:8px; border:1px solid var(--line-strong); background:var(--bg-elevated); color:var(--fg); font-size:16px; }
