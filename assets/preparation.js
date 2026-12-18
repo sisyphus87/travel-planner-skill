@@ -9,6 +9,7 @@
   const other={id:B.custom,title:'另有安排',detail:'按实际订单填写下方备注。回传核对后更新路书，原报价不再计入试算。'};
   const option=g=>chosen(g.id)===B.custom?other:g.options.find(o=>o.id===chosen(g.id));
   const tag=id=>id===B.custom?'另有安排':id;
+  const routeLabel=(g,id)=>tag(id)+(id && option(g)?.route?' '+option(g).title:'');
   const statuses={pending:'待选择',selected:'已选，未订',booked:'已预订',skip:'已略过'};
   const status=(g,r=record(g.id))=>g.category==='玩法' && r.status==='selected'?'已确定':statuses[r.status];
   const enabled=g=>active(g) && record(g.id).status!=='skip';
@@ -64,7 +65,7 @@
       if(!priced.length)return '';
       const a=priced.reduce((v,g)=>v+option(g).low,0),b=priced.reduce((v,g)=>v+(option(g).high??option(g).low),0);
       return '<div class="between"><b>'+cat+'</b><strong>'+money(a)+(a===b?'':'–'+money(b))+'</strong></div>'+
-      priced.map(g=>'<div class="between"><button data-group="'+e(g.id)+'">'+e(g.title)+' · '+e(chosen(g.id))+' ↗</button><span>'+
+      priced.map(g=>'<div class="between"><button data-group="'+e(g.id)+'">'+e(g.title)+' · '+e(routeLabel(g,chosen(g.id)))+' ↗</button><span>'+
         price(option(g))+'</span></div>').join('');
     }).join('');
     byId('cost-details').hidden=!quotes;
@@ -85,7 +86,7 @@
       '　'+e(v.title)+' ↗</button>').join('');
     const opts=g.options.map(o=>{
       const picked=r.choice===o.id && r.status!=='skip',hint=o.id===g.preferred;
-      return '<div class="option'+(picked?' active':'')+'"><div class="between"><span class="tag">'+e(o.id)+(hint?' · 建议':'')+
+      return '<div class="option'+(picked?' active':'')+'"><div class="between"><span class="tag">'+e(o.id)+(o.prep_only?' · 仅行前准备':hint?' · 建议':'')+
         '</span><span class="numbers">'+price(o)+'</span></div><h4>'+e(o.title)+'</h4><div>'+e(o.detail)+'</div>'+
         (o.source?'<small>'+e(o.source)+'</small>':'')+
         '<div class="actions"><button data-select="'+id+'" data-opt="'+e(o.id)+'" aria-pressed="'+picked+'">'+
@@ -106,7 +107,7 @@
       '<div class="order"><label>'+  (g.category==='玩法'?'选择状态':'预订状态')+
       '<select data-status="'+id+'">'+selector+'</select></label><label>实际安排与备注<textarea data-note="'+id+
       '" maxlength="1000" rows="2" placeholder="'+e(notesHint(g))+'">'+e(r.note)+'</textarea></label></div>'+
-      '<div class="between more"><small>'+(g.category==='玩法'?'与路书的同日方案联动。':r.choice?'分段购买时，全部订好再标已预订。':'先选择一项，再登记预订。')+
+      '<div class="between more"><small>'+(g.options.some(o=>o.prep_only && o.id===r.choice)?'仅行前准备。出发前请按此选择更新路书。':g.category==='玩法'?'与路书的同日方案联动。':r.choice?'分段购买时，全部订好再标已预订。':'先选择一项，再登记预订。')+
       '</small>'+(g.category!=='玩法' && r.choice?'<a href="'+e(guide)+'?expense='+encodeURIComponent(g.id)+
       '#ledger">'+(ledger.length?'账本共 '+money(total)+' · 查看':'去账本记实付')+' ↗</a>':'')+'</div></article>';
   }
@@ -145,7 +146,7 @@
   function reviewList(){
     if(!byId('review-list'))return;
     byId('review-list').innerHTML=P.groups.filter(g=>active(g)||conflict(g)).map(g=>
-      '<div class="between more"><span>'+e(g.title)+'　'+e(tag(record(g.id).choice||''))+'</span><button data-group="'+e(g.id)+'">'+
+      '<div class="between more"><span>'+e(g.title)+'　'+e(routeLabel(g,record(g.id).choice||''))+'</span><button data-group="'+e(g.id)+'">'+
       e(status(g))+' ↗</button></div>').join('');
   }
   function render(){
@@ -217,7 +218,7 @@
       if(!active(g)&&!conflict(g)){el.remove();continue;}
       const row=Array.from(el.querySelectorAll('[data-option]')).find(x=>x.dataset.option===r.choice);
       if(row)row.classList.add('marked');
-      add(el,(conflict(g)?'原预订待退改 · ':'')+status(g)+' '+tag(r.choice)+'　'+r.note);
+      add(el,(conflict(g)?'原预订待退改 · ':'')+status(g)+' '+routeLabel(g,r.choice)+'　'+r.note);
     }
     for(const el of copy.querySelectorAll('[data-event]')){
       const id=el.dataset.event;

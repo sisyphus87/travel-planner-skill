@@ -38,7 +38,10 @@
         {"if": {"properties": {"category": {"const": "租车"}}},
          "then": {"properties": {"options": {"items": {"not": {"required": ["low"]}}}}}},
         {"if": {"required": ["branch"], "properties": {"branch": {"const": true}}},
-         "then": {"properties": {"options": {"minItems": 2}, "category": {"enum": ["玩法", "交通"]}, "when": {"maxProperties": 0}}}}
+         "then": {"properties": {"options": {"minItems": 2, "contains": {"not": {"required": ["prep_only"], "properties": {"prep_only": {"const": true}}}}, "minContains": 2}, "category": {"enum": ["玩法", "交通"]}, "when": {"maxProperties": 0}}},
+         "else": {"properties": {"options": {"items": {"not": {"required": ["prep_only"]}}}}}},
+        {"if": {"properties": {"category": {"not": {"const": "交通"}}}},
+         "then": {"properties": {"options": {"items": {"not": {"required": ["route"]}}}}}}
       ]
     },
     "option": {
@@ -46,6 +49,8 @@
       "properties": {
         "id": {"$ref": "#/$defs/id"}, "title": {"$ref": "#/$defs/text"}, "detail": {"$ref": "#/$defs/text"},
         "low": {"$ref": "#/$defs/cents"}, "high": {"$ref": "#/$defs/cents"},
+        "prep_only": {"type": "boolean"},
+        "route": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/text", "maxLength": 80}},
         "service_no": {"$ref": "#/$defs/text", "maxLength":120},
         "lookup": {"$ref": "#/$defs/text", "maxLength": 120},
         "source": {"$ref": "#/$defs/text"}, "url": {"$ref": "#/$defs/url"}

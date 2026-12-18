@@ -60,7 +60,7 @@ def review(trip, prep, data):
         if active and decision == "pending":
             pending.append(key)
         note = text(r["note"])
-        if (custom or (active and decision == "selected" and g["category"] != "玩法")
+        if (custom or opt.get("prep_only") or (active and decision == "selected" and g["category"] != "玩法")
                 or (decision == "booked" and not note.strip())):
             verify.append(key)
         result.append({**r, "use_date": g["use_date"], "end_date": g.get("end_date"),

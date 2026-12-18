@@ -1862,7 +1862,10 @@
             const B=window.TravelBook;
             root.querySelectorAll('input[data-key]').forEach(box=>{
               const ids=box.dataset.booking?.split(' ').filter(Boolean)||[];
-              const settled=ids.length>0 && ids.every(id=>B.record(id).status==='booked');
+              const card=box.closest('.zx-card').dataset;
+              const branch=D.days[Number(card.day)-1]?.choice_id;
+              const settled=ids.length>0 && ids.every(id=>B.record(id).status==='booked' &&
+                B.active(B.group(id)) && (id!==branch || B.record(id).choice===card.variant));
               box.disabled=settled;
               box.checked=settled||!!B.state.checks[box.dataset.key];
               const item=box.closest('label');

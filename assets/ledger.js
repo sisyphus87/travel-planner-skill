@@ -16,6 +16,7 @@ function initBook(){
   const deep=here.searchParams.has('note') && here.searchParams.get('variant');
   let preview=deep && modelDays[hashDay-1]?.choice_id?deep:null;
   const all=d=>[d,...(d.variants||[])];
+  const previewOnly=d=>!!d.variants && !all(d).some(x=>x.variant_id===B.chosen(d.choice_id));
   function selectDays(){
     D.days=modelDays.map(d=>{
       if(!d.variants)return d;
@@ -37,10 +38,11 @@ function initBook(){
     panel.hidden=!day.variants;
     panel.innerHTML='';
     if(!day.variants)return;
+    panel.classList.toggle('transport',B.group(day.choice_id).category==='交通');
     const r=B.record(day.choice_id);
     const labels=all(day).slice().sort((a,b)=>a.variant_id.localeCompare(b.variant_id,undefined,{numeric:true}));
     panel.innerHTML='<span class="eyebrow">当日方案</span><small>'+
-      (preview&&n===hashDay?'扫码预览 · 未改动选择':B.temporary?'仅本页有效 · 可切换':r.status==='booked'?'已登记预订':r.choice?'已保存在此浏览器':'建议方案 · 可以切换')+
+      (previewOnly(day)?'已选方案仅在行前准备中 · 此处仅供预览，请先更新路书':preview&&n===hashDay?'扫码预览 · 未改动选择':B.temporary?'仅本页有效 · 可切换':r.status==='booked'?'已登记预订':r.choice?'已保存在此浏览器':'建议方案 · 可以切换')+
       '</small><div class="actions">'+labels.map(opt=>'<button type="button" data-variant="'+e(opt.variant_id)+
         '" aria-pressed="'+(opt.variant_id===d.variant_id)+'">'+e(opt.variant_id)+'　'+e(opt.variant_label)+'</button>').join('')+
       '</div><div class="choice-summary">'+e(d.variant_summary||'')+'</div>';
@@ -154,6 +156,11 @@ function initBook(){
     const line=document.createElement('p');line.textContent='本机保存于 '+today()+' · 已标记当前方案，保留其他选项备查。';
     copy.querySelector('#overview').append(line);
     for(const card of copy.querySelectorAll('.day[data-variant]')){
+      const model=modelDays[Number(card.dataset.day)-1];
+      if(previewOnly(model) || (preview && model.day===hashDay)){
+        card.querySelector('.chip').prepend('仅供预览 · 以行前准备为准　');
+        continue;
+      }
       const active=D.days[Number(card.dataset.day)-1];
       if(active.variant_id===card.dataset.variant){
         card.querySelector('.chip').prepend('当前方案　');card.style.border='2px solid var(--accent)';

@@ -181,6 +181,37 @@ class Bundle(unittest.TestCase):
             with self.assertRaises(ValueError):
                 public_only({"nested": [{field: []}]})
 
+    def test_comparison_only_transport_is_never_an_executable_variant(self):
+        g = self.prep["groups"][2]
+        g["category"] = "交通"
+        g["options"].append(dict(id="C", title="待填", detail="备选", prep_only=True))
+        for o, via in zip(g["options"], ["乙站", "丙站", "丁站"]):
+            o["route"] = ["甲站", via, "戊站"]
+            o["title"] = "-".join(o["route"])
+        d = self.trip["days"][1]
+        for opt, row in zip([d, *d["variants"]], g["options"]):
+            opt["variant_label"] = row["title"]
+        validate_bundle(self.trip, self.prep, self.plan)
+        self.assertEqual(len(list(other_routes(self.trip, self.prep))), 1)
+        for change in (dict(prep_only="yes"), dict(prep_only=False), dict(route=["丁站"]),
+                       dict(title="更快到达")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                prep = deepcopy(self.prep)
+                prep["groups"][2]["options"][2].update(change)
+                validate_bundle(self.trip, prep, self.plan)
+        feedback = handoff(self.prep)
+        feedback["records"][2].update(status="booked", choice="C", note="已出票",
+                                      selected_title=g["options"][2]["title"])
+        feedback["records"][3]["active"] = False
+        self.assertIn(g["id"], review(self.trip, self.prep, feedback)["verify"])
+        g["preferred"] = "C"
+        with self.assertRaisesRegex(ValueError, "默认"):
+            validate_bundle(self.trip, self.prep, self.plan)
+        g["preferred"] = "A"
+        d["variant_label"] = "临时名称"
+        with self.assertRaisesRegex(ValueError, "标题"):
+            validate_bundle(self.trip, self.prep, self.plan)
+
     def test_shared_variant_selects_every_related_day(self):
         main = self.trip["days"][1]
         first = deepcopy(main)

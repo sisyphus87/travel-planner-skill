@@ -99,7 +99,15 @@ def validate_prep(trip, prep):
         choices[g["id"]] = set(unique(opts))
         expect(g["preferred"] in choices[g["id"]], "试算方案缺失")
         for o in opts:
-            obj(o, "id title detail", "source url low high lookup service_no")
+            obj(o, "id title detail", "source url low high lookup service_no prep_only route")
+            if "prep_only" in o:
+                expect(g.get("branch") and type(o["prep_only"]) is bool, "prep_only 仅用于分支组，须为布尔值")
+                expect(not o["prep_only"] or g["preferred"] != o["id"], "仅准备页的选项不能作为路书默认项")
+            if "route" in o:
+                stops = seq(o["route"], "route")
+                expect(g["category"] == "交通" and len(stops) >= 2 and
+                       all(plain(s, "站名", 80) == s.strip() for s in stops), "交通路径至少含起终点")
+                expect(plain(o["title"]).split(" · ", 1)[0] == "-".join(stops), "交通标题须按顺序列出路径")
             if "service_no" in o:
                 plain(o["service_no"], "班次", 120)
             plain(o["title"])
@@ -119,6 +127,10 @@ def validate_prep(trip, prep):
                 expect(g["category"] != "租车" and source not in V10_BAD_SOURCES and
                        (demo or not re.search(r"演示|示例价|虚构|模拟价|demo[- ]?estimate|ai-guess|note-derived",source)),
                        "租车不估价，其他报价须有真实来源")
+        if g.get("branch"):
+            expect(sum(not o.get("prep_only") for o in opts) >= 2, "路书切换至少保留两项")
+            if g["category"] == "交通" and any("route" in o or o.get("prep_only") for o in opts):
+                expect(all("route" in o for o in opts), "同组交通方案须全部填写路径")
     events = seq(prep["events"], "events")
     unique(events)
     for ev in events:
@@ -250,6 +262,7 @@ def check_bookings(trip, groups, plan):
         proof = matches[0]
         plain(proof.get("evidence"), "核对依据")
         option = next(o for o in g["options"] if o["id"] == b["choice"])
+        expect(not option.get("prep_only"), "仅准备页的预订须先补齐路书行程")
         if option.get("service_no"):
             expect(first.get("service_no")==option["service_no"], f"已订 {key} 与选择的班次不一致")
         if b.get("legs") or b.get("service_no"):
@@ -285,11 +298,15 @@ def validate_bundle(trip, prep, plan):
             expect(group["use_date"] <= d <= group.get("end_date", group["use_date"]),
                    "单日切换方案不在对应选择日期内")
             used_branches.add(group["id"])
+            visible = {o["id"]: o for o in group["options"] if not o.get("prep_only")}
             keys = [ident(opt.get("variant_id")) for opt in options]
-            expect(len(keys) == len(set(keys)) and set(keys) == choices[group["id"]] and
+            expect(len(keys) == len(set(keys)) and set(keys) == set(visible) and
                    keys[0] == group["preferred"], "日方案与准备页选项或默认顺序不符")
             for opt in options:
                 plain(opt["variant_label"])
+                item = visible[opt["variant_id"]]
+                if "route" in item:
+                    expect(opt["variant_label"] == item["title"], "路书与准备页的交通路径标题不一致")
                 expect(opt["choice_id"] == group["id"] and (opt is day or "variants" not in opt),
                        "日方案分组不一致或有嵌套")
                 if trip.get("weather_endpoint"):
@@ -453,7 +470,7 @@ def offline_body(prep):
             if g["category"] != cat:
                 continue
             options = "".join(f'<li data-option="{e(o["id"])}"><b>{e(o["id"])}　{e(o["title"])} '
-                              f'{price(o)}</b><p>{e(o["detail"])}</p><small>{e(o.get("lookup", ""))}　{e(o.get("source", ""))}</small></li>'
+                              f'{"仅行前准备 · " if o.get("prep_only") else ""}{price(o)}</b><p>{e(o["detail"])}</p><small>{e(o.get("lookup", ""))}　{e(o.get("source", ""))}</small></li>'
                               for o in g["options"])
             rows.append(f'<article data-prep="{e(g["id"])}"><small>{e(g["use_date"])}　{cond(g)}</small>'
                         f'<h3>{e(g["title"])}</h3><p>{e(g["detail"])}</p><ul>{options}</ul></article>')

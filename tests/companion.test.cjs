@@ -14,6 +14,7 @@ sys.path.insert(0,"scripts")
 from build_guide import render
 from trip_bundle import render_preparation
 trip, prep = [json.loads(Path("examples/paired",name).read_text()) for name in ("trip.json","trip.prep.json")]
+prep["groups"][2]["options"].append(dict(id="C", title="改期备选", detail="仅作比较", prep_only=True))
 _, road, _ = render(trip,prep=prep,markdown=False)
 print(json.dumps({"":road, "prepare.html":render_preparation(trip,prep)[0]}))
 `],{cwd:root,encoding:'utf8',maxBuffer:5*1024*1024}))
@@ -256,5 +257,19 @@ test('storage quota failure keeps a usable day and the exact previous record',as
   assert.match(await road.locator('#variant-picker').innerText(),/仅本页/)
   assert.equal(await stored(road),raw)
   assert.deepEqual(dialogs,[])
+  assert.deepEqual(errors,[])
+})
+
+test('preparation-only choices survive reload without becoming roadbook selections',async t=>{
+  const {r,p,errors}=await setup(t)
+  await choose(p,'玩法')
+  await p.locator('[data-opt=C]').click()
+  const picker=r.locator('#variant-picker')
+  await picker.getByText(/仅供预览/).waitFor()
+  assert.equal(await picker.locator('[data-variant=C]').count(),0)
+  await r.reload()
+  assert.match(await picker.innerText(),/仅供预览/)
+  assert.equal(await r.evaluate(()=>window.TravelBook.chosen('route')),'C')
+  assert.match(await download(r,'#book-snapshot'),/仅供预览 · 以行前准备为准/)
   assert.deepEqual(errors,[])
 })

@@ -39,5 +39,6 @@ body:has(#book-tools) .time-block .note{white-space:pre-line}
  #ledger-form .actions button{flex:auto}
  #ledger-form :is(input,select){padding-inline:6px}
  #variant-picker button{padding:9px 11px;flex:1 1 130px}
+ #variant-picker.transport button{flex-basis:100%}
 }
 .zx-wrap .zx-body .auto-booked::after{content:"已订";white-space:nowrap;font-size:14px;color:var(--accent);border:1px solid var(--line);padding:2px 6px;border-radius:8px;margin-left:auto}
