@@ -149,7 +149,8 @@ def flat_body(trip):
     if trip.get("edition") == "initial":
         meta += " · 初版路书 · 预订待确认"
     budget = render_budget(trip["budget_summary"]) if trip.get("budget_summary") else ""
-    return (f'<div class="w"><header><h1>{e(trip.get("trip_name"))}</h1><p class="meta">{e(meta)}</p></header>'
+    version = f' data-revision="{e(trip["revision"])}"' if trip.get("edition") else ""
+    return (f'<div class="w"{version}><header><h1>{e(trip.get("trip_name"))}</h1><p class="meta">{e(meta)}</p></header>'
             f'<main><section class="sec" id="overview"><h2>日程速查</h2><nav class="flat-index">{links}</nav>{alternatives}'
             f'</section>{"".join(cards)}{food_html(trip)}'
             f'{budget}</main></div>')

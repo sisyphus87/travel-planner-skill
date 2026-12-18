@@ -103,6 +103,8 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 
 **路书更新后**，有效选择和账本自动沿用。已移除的旧预订会在行前准备里提醒核对。想重新选方案，可在账本或准备页底部点“按新版重新开始”，保留可读的账本和已订记录。若本机记录无法读取，仍可临时切换方案，先保存原件再重置。
 
+**费用和预订。** 同一笔消费只合计一次，未查到车费的接驳标明待核。已订项目须逐笔核对。换日期或班次时旧编号不得指向新订单。[价格核对](references/price-research.md#汇总) · [预订与日历](references/preparation.md#一件事只录一次)
+
 **对照和阅读。** [多路线首页](references/comparison.md)只列交互入口。顶部日期可横滑，点行程地图的编号站名可查看位置和对应时段。高德 Web 地图加载失败时尝试街道底图，断网仍可查站名。游览提示跟着站点走，粉色按钮仅展示核过原帖和评论的[精选小红书笔记](references/xhs-research.md#站点选读)。可看要点、复制原题或打开 App。托管发布时可用 Python `qrcode` 在本机生成扫码入口。禁用脚本时，交互页直接显示全部日程。
 
 **每趟旅行单独设计。** 根据实际路线、季节和旅行方式选择封面、配色和排版。没有合适插图时使用文字封面。两版共用本次设计，保留清晰的大字时间线、雨天备选和安全提醒。[查看设计方法](references/visual-design.md)
@@ -132,7 +134,7 @@ python3 scripts/build_guide.py /path/to/trip.json
 - **重新生成**先核对配套输入与方案关系，终版再检查实际决定和严格校验。每份网页都配离线 HTML，旧的未配套项目保留原双版。浏览器会在手机宽度下模拟系统亮色与深色，逐日核对时间线、导航目标、勾选记忆及提示文字对比度。通过后将旧成品归档到 `_history/`，在输入目录写入新版。
 - **迁移旧攻略**时，先把只存在于旧 HTML 或项目脚本里的清单和攻略核对后补回本次数据。只需换肤时可用 [style_guide.py](scripts/style_guide.py) 另存新版。
 - **自动同步**由[发布脚本](scripts/publish_pages.py)读取本机 `~/.travel-planner/pages.json`。仅在用户授权并启用后上传公开副本、更新网站目录和 README，核验线上各份 HTML 后给出主链接，静态文件单独备用。新安装默认只在本地生成。详见[配置与隐私](references/deployment.md)。
-- **只在本地生成**加 `--local-only`。**只预览发布差异**加 `--dry-run`。需要文字版时加 `--markdown` 另存 `trip.md`，仅供本机使用。已存在的 Markdown 不随默认构建更新。
+- **只在本地生成**加 `--local-only`。**只预览发布差异**加 `--dry-run`，不替换本地成品。已验收的相同公开预览可在半小时内复用。需要文字版时加 `--markdown` 另存 `trip.md`，仅供本机使用。已存在的 Markdown 不随默认构建更新。
 
 [运行内置样例](examples/README.md) · [数据结构](references/trip-schema.json) · [浏览器验收](references/user-playbook.md#guide-qa)
 
@@ -148,7 +150,7 @@ npx skills add sisyphus87/travel-planner-skill
 
 ### 1. 本地生成与验收
 
-自动验收需要 Node.js、Playwright 和 Chrome 或 Chromium。可通过 `CHROME_PATH` 指定浏览器路径。若当前环境缺少浏览器依赖，可使用 `--manual-qa` 生成后[逐项手验](references/user-playbook.md#guide-qa)。这个选项保留数据校验，跳过浏览器自动检查。
+自动验收需要 Node.js、Playwright 和 Chrome 或 Chromium。可通过 `CHROME_PATH` 指定浏览器路径。若当前环境缺少浏览器依赖，可使用 `--manual-qa` 生成后[逐项手验](references/user-playbook.md#guide-qa)。手验后按[四份文件核对与发布](references/deployment.md#旧稿与手工验收)执行。
 
 ### 2. 配置高德与旅行平台
 
@@ -203,7 +205,7 @@ python3 scripts/preflight.py --only ota --kinds train
 
 **回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
 
-**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。天气和地图等浏览器模拟测试另跑 `node --test tests/*.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
+**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。浏览器测试覆盖配套页面、迁移、天气、地图与选读，另跑 `node --test tests/*.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
 
 ## 许可
 

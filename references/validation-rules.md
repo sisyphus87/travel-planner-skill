@@ -8,13 +8,21 @@
 
 ## 运行
 
-全量严格校验：
+[旧版分轮指引](iteration-rounds.md)已并入本节。以下命令仅用于分阶段排错，正常交付无需重复运行。初版和终版均检查公开字段、报价来源、使用日以及已订项目与私有凭据的对应关系。终版额外核对所有主方案和各个备选。对相邻日期、共用租车、分组住宿、预订或条件引用的两组选择，再检查两组同时更换时的衔接。三组以上的复杂联动仍需人工核对。
+
+| 定位问题 | 轮次 | 重点 |
+| --- | --- | --- |
+| 日期、区域、密集预约、预订链接 | 1 | V0、V1、V4、V11 |
+| 通勤、换乘、末日缓冲、酒店往返 | 2 | V0、V2、V5、V8、V9、V13 |
+| 餐饮、天气、路线声明、价格和时效 | 3 | V0、V3、V6、V8、V10、V12 |
+
+全量严格校验用于排查终版失败。
 
 ```bash
 python scripts/validate.py trip.json --pretty --fail-on-warn
 ```
 
-分阶段检查：
+按问题选择一轮即可。
 
 ```bash
 python scripts/validate.py trip.json --round 1 --pretty
@@ -22,7 +30,7 @@ python scripts/validate.py trip.json --round 2 --pretty
 python scripts/validate.py trip.json --round 3 --pretty
 ```
 
-指定规则：
+已知问题时也可只查指定规则。
 
 ```bash
 python scripts/validate.py trip.json --check V0,V5,V8,V10 --pretty
@@ -44,7 +52,7 @@ V0 始终先运行；核心结构失败时，其余规则不会继续，以免�
 | V7 | 用户禁忌 | 需 Agent 人工对照，脚本不自动判断 |
 | V8 | 路线来源字段完整性 | 多 POI 日无 transports，或路线缺合法 source/duration |
 | V9 | 通勤时间下限 | 声称的路线时长短于直线粗算的合理下限 |
-| V10 | 价格溯源 | 价格缺 source/min/max，或使用 estimate/demo-estimate 等禁止来源 |
+| V10 | 价格溯源 | 按[统一计费规则](price-research.md#汇总)核对来源、金额、重复引用及预算上下限 |
 | V11 | 国内预订链接 | 使用 trip.com、Booking、Agoda 等国际 OTA 链接 |
 | V12 | 信息时效性 | 缺核对时间/来源/复核节点，或临近出发仍使用过期事实 |
 | V13 | 酒店早晚通勤 | 有酒店坐标但普通日缺酒店出发/回酒店段 |

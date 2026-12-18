@@ -82,6 +82,8 @@ test('paired branches, conditions, local feedback, packing, calendar and automat
   await p.locator('#feedback').fill('<script>alert("x")</script>')
   const handoff=JSON.parse(await download(p,'[data-action=handoff]'))
   assert.equal(handoff.records.find(g=>g.id==='room').selected_title,'另有安排')
+  assert.equal(Object.hasOwn(handoff.records.find(g=>g.id==='room'),'label'),false)
+  assert.match(await p.evaluate(()=>window.TravelBook.record('room').label),/江畔一晚.*另有安排/)
   assert.equal(handoff.records.find(g=>g.id==='room').note,'另选双卧室')
   assert.equal(handoff.records.find(g=>g.id==='entry').active,false)
   assert.equal(handoff.records.find(g=>g.id==='entry').status,'booked')
@@ -176,7 +178,7 @@ test('automatic upgrade leaves the original untouched until a write and shares t
     former:{choice:'old',status:'selected',note:'discard'},
     route:{choice:'B',status:'selected',note:''},
     arrival:{choice:'train',status:'booked',note:'valid'},
-    room:{choice:'gone',status:'booked',note:'<b>private</b>'}
+    room:{choice:'gone',status:'booked',note:'<b>private</b>',label:'原住处'}
   }
   old.packed={'gear/coat':true,'old/coat':true}
   old.answers={choice:'keep',gone:'discard'}
@@ -189,7 +191,7 @@ test('automatic upgrade leaves the original untouched until a write and shares t
   assert.equal(await stored(road),raw)
   assert.equal(await variant(road,'B').getAttribute('aria-pressed'),'true')
   assert.equal(await prep.locator('#conflicts b').count(),0)
-  assert.match(await prep.locator('#conflicts').innerText(),/room.*gone.*private/)
+  assert.match(await prep.locator('#conflicts').innerText(),/原住处.*room.*gone.*private/)
   await variant(road,'A').click()
   await prep.waitForFunction(()=>window.TravelBook.chosen('route')==='A')
   assert.deepEqual(dialogs,[])

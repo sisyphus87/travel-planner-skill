@@ -35,16 +35,31 @@ def variant_suffix(day):
     return "-" + day["variant_id"] if day.get("variant_id") else ""
 
 
+def booked_groups(trip, day):
+    return {b["group"] for b in trip.get("prebook", [])
+            if b.get("group") and b.get("status") == "booked"
+            and (day.get("choice_id") != b["group"] or day.get("variant_id") == b.get("choice"))
+            and b.get("variant_id", day.get("variant_id")) == day.get("variant_id")}
+
+
 def actions(trip, day):
     items = []
+    booked = booked_groups(trip, day)
+    links = day.get("reservation_groups",[])
     for field, label in (("reservations", "预订"), ("carry", "随身")):
-        for item in texts(day.get(field), field):
+        for i,item in enumerate(texts(day.get(field), field)):
+            if field=="reservations" and i<len(links) and links[i] and set(links[i]) <= booked:
+                continue
             items.append(label + " · " + item)
     # Do not infer tasks from a stop, ticket inspection, meals or a journey time.
     if not trip.get("edition"):
         for item in texts(day.get("checklist"), "每日 checklist"):
             if re.match(r"^(?:提前)?(?:预约|预订|预定|买票|购票|抢票|携带|带上|随身带)", item):
                 items.append(item)
+    # Paired guides use the day's explicit actions and their group IDs only.
+    # Legacy prebook text may not have the same wording as a user-written task.
+    if trip.get("edition"):
+        return list(dict.fromkeys(items))
     for b in trip.get("prebook") or []:
         if (b.get("day") != day["day"] or b.get("status") not in {"not_booked", "pending"}
                 or b.get("variant_id", day.get("variant_id")) != day.get("variant_id")):
@@ -70,10 +85,11 @@ def render_checklist(trip):
     for i, (badge, title, theme, items) in enumerate(checklist(trip)):
         day, _, variant = badge[1:].partition("-")
         date_info = by_day.get((day, variant), {})
-        bindings = dict(zip(("预订 · "+s.strip() for s in date_info.get("reservations", [])),
-                            date_info.get("reservation_groups", [])))
+        booked = booked_groups(trip, date_info)
+        bindings = {"预订 · "+s.strip(): [k for k in keys if k not in booked]
+                    for s, keys in zip(date_info.get("reservations", []), date_info.get("reservation_groups", []))}
         entries = "".join(
-            f'<label class="zx-item"><input type="checkbox" data-key="{digest([title,variant,s])}" '
+            f'<label class="zx-item"><input type="checkbox" data-key="{digest([title,variant,s,*bindings.get(s,[])])}" '
             f'data-booking="{escape(" ".join(bindings.get(s, [])))}">'
             f'<span class="zx-tx">{escape(s)}</span></label>' for s in items)
         cards.append(f"""<section class="zx-card" data-day="{escape(day)}" data-variant="{escape(variant)}">

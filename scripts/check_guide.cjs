@@ -210,7 +210,14 @@ async function run() {
   }
   if (!interactive) throw Error('用法 node scripts/check_guide.cjs trip.json trip.html [offline_flat.html]')
   const trip = JSON.parse(readFileSync(tripPath,'utf8'))
-  const options=trip.days.flatMap(d=>[d,...(d.variants||[])])
+  const booked=(trip.prebook||[]).filter(b=>b.status==='booked'&&b.group)
+  const options=trip.days.flatMap(d=>[d,...(d.variants||[])]).map(d=>({...d,
+    reservations:(d.reservations||[]).filter((_,i)=>{
+      const ids=d.reservation_groups?.[i]||[]
+      return !ids.length || ids.some(id=>!booked.some(b=>b.group===id &&
+        (id!==d.choice_id || b.choice===d.variant_id) && (!b.variant_id || b.variant_id===d.variant_id)))
+    })
+  }))
   const plan = tripPath.replace(/\.json$/,'.plan.json')
   const retired = existsSync(plan) ? JSON.parse(readFileSync(plan,'utf8')).retired_names || [] : []
   const browser = await chromium.launch({executablePath,headless:true})

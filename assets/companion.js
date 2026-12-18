@@ -28,7 +28,7 @@ window.TravelBook = (function (model) {
     assert(s.revision===model.revision,'备份版本与网页不同，请先核对变更');
     if(s.retiredBookings!==undefined){
       assert(Array.isArray(s.retiredBookings) && s.retiredBookings.every(r=>
-        sameKeys(r,['id','choice','note','revision']) && str(r.id,64) && str(r.choice,64) &&
+        sameKeys(r,['id','choice','note','revision','label']) && (r.label===undefined || str(r.label,180)) && str(r.id,64) && str(r.choice,64) &&
         str(r.note) && str(r.revision,64)),'旧预订记录格式不正确');
     }
     assert(str(s.feedback,3000) && str(s.changed,45) && str(s.revision,64));
@@ -44,7 +44,7 @@ window.TravelBook = (function (model) {
     assert(object(s.checks) && Object.entries(s.checks).every(([k,v])=>/^[a-f0-9]{24}$/.test(k)&&typeof v==='boolean'));
     for (const [k,r] of Object.entries(s.records)) {
       const g=group(k);
-      assert(g && sameKeys(r,['choice','status','note']) && (r.choice==='' || validChoice(g,r.choice)),
+      assert(g && sameKeys(r,['choice','status','note','label']) && (r.label===undefined || str(r.label,180)) && (r.choice==='' || validChoice(g,r.choice)),
         '旧文件有变更项，请保留私人备份并核对新版');
       assert(['pending','selected','booked','skip'].includes(r.status) && str(r.note));
       assert(!['selected','booked'].includes(r.status) || !!r.choice);
@@ -87,7 +87,7 @@ window.TravelBook = (function (model) {
         if(r.status==='booked'){
           if(s.retiredBookings===undefined)s.retiredBookings=[];
           assert(Array.isArray(s.retiredBookings));
-          s.retiredBookings.push({id,choice:r.choice,note:r.note,revision:raw.revision});
+          s.retiredBookings.push({id,choice:r.choice,note:r.note,revision:raw.revision,label:r.label});
         }
         delete s.records[id];
       }

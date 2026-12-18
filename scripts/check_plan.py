@@ -14,9 +14,11 @@ from urllib.parse import parse_qsl, urlsplit
 
 if __package__:
     from .rental import check_rentals
+    from .public_fields import check_public_fields
     from .render_guides import comparison_link, guide_slots
 else:
     from rental import check_rentals
+    from public_fields import check_public_fields
     from render_guides import comparison_link, guide_slots
 
 
@@ -62,6 +64,7 @@ def weather_id(day):
 
 def page_data(trip):
     """Only the public itinerary and the expected daily forecast identifiers belong in HTML."""
+    check_public_fields(trip)
     data = {k: v for k, v in trip.items() if k != "deleted"}
     if "days" in data:
         data["days"] = []

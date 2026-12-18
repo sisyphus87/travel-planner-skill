@@ -18,6 +18,9 @@ from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile, BadZipFile
 
 import publish_pages as pages
+from check_plan import page_data
+from render_offline import render_offline
+from style_guide import trip_design
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 SLUG = re.compile(pages.SLUG)
@@ -35,6 +38,8 @@ class Route:
     offline: Path | None
     slug: str | None
     href: str
+    prep: dict | None = None
+    prep_backup: Path | None = None
 
 
 @dataclass
@@ -94,9 +99,21 @@ def days_of(trip):
 
 
 def compare_identity(expected, actual):
-    fields = ("trip_id", "trip_name", "city")
+    if expected.get("edition") and page_data(expected) != actual:
+        raise ValueError("配套路书正文或版本不符，请同步生成路书和行前准备")
+    fields = ("trip_id", "trip_name", "city", "edition", "revision")
     if any(expected.get(k) != actual.get(k) for k in fields) or days_of(expected) != days_of(actual):
         raise ValueError("路线数据与交互成品不符，请重新生成该路线")
+
+
+def check_paired_source(trip, prep, page, live, backup):
+    try:
+        embedded = json.JSONDecoder().raw_decode(live.partition("<script>window.prepData=")[2])[0]
+        if embedded != prep:
+            raise ValueError("准备页与原始数据不一致")
+        pages.check_preparation(trip, page, (live, backup))
+    except (ValueError, pages.PublicationError) as exc:
+        raise ValueError("配套准备页或离线件过期，请重新生成") from exc
 
 
 def load_manifest(source, output, *, hosted=False, hub_slug=None, include_offline=False):
@@ -121,8 +138,9 @@ def load_manifest(source, output, *, hosted=False, hub_slug=None, include_offlin
     if not isinstance(records, list) or len(records) < 2:
         raise ValueError("至少提供两条已经生成的路线")
     routes, ids, slugs, labels, route_pages = [], set(), set(), set(), set()
+    companion_paths = set()
     for number, record in enumerate(records, 1):
-        if not isinstance(record, dict) or record.keys() - {"trip", "page", "offline", "pages_path", "label", "highlight", "consideration"}:
+        if not isinstance(record, dict) or record.keys() - {"trip", "page", "offline", "prepare", "prepare_offline", "pages_path", "label", "highlight", "consideration"}:
             raise ValueError("请核对对照清单的 routes 字段")
         path = child(root, record.get("trip"), ".json")
         if path.name.endswith((".plan.json", ".design.json")):
@@ -147,6 +165,23 @@ def load_manifest(source, output, *, hosted=False, hub_slug=None, include_offlin
         flat_file = "offline_flat.html" if path.stem == "trip" else f"{path.stem}.offline.html"
         flat_path = record.get("offline", path.with_name(flat_file).relative_to(root).as_posix())
         offline = child(root, flat_path, ".html") if include_offline else None
+        prep = backup = None
+        if trip.get("edition"):
+            def companion(name, suffix=".html"):
+                local = path.with_name(name).relative_to(root).as_posix()
+                return child(root, local, suffix)
+            prefix = "" if path.stem == "trip" else path.stem+"."
+            prep = json.loads(companion(path.stem+".prep.json",".json").read_text(encoding="utf-8"))
+            def paired_file(key, name):
+                return child(root,record[key],".html") if key in record else companion(prefix+name)
+            live_path = paired_file("prepare","prepare.html")
+            live = live_path.read_text(encoding="utf-8")
+            backup = paired_file("prepare_offline","prepare_offline.html")
+            for companion_path in (live_path,backup):
+                if companion_path in companion_paths or companion_path == output.resolve():
+                    raise ValueError("行前准备成品路径不能重用")
+                companion_paths.add(companion_path)
+            check_paired_source(trip, prep, page.read_text(encoding="utf-8"), live, backup.read_text(encoding="utf-8"))
         slug = record.get("pages_path")
         if hosted:
             if not isinstance(slug, str) or not SLUG.fullmatch(slug) or slug in slugs or slug == hub_slug:
@@ -155,10 +190,12 @@ def load_manifest(source, output, *, hosted=False, hub_slug=None, include_offlin
         href = f"../{slug}/" if hosted else quote(Path(os.path.relpath(page, output.resolve().parent)).as_posix())
         routes.append(Route(path, trip, days, label, plain(record.get("highlight", ""), "路线看点"),
                             plain(record.get("consideration", ""), "取舍"),
-                            offline, slug, href))
+                            offline, slug, href, prep, backup))
+    if companion_paths & route_pages:
+        raise ValueError("路书和准备页须使用独立路径")
     if include_offline:
         fallback_paths = {route.offline for route in routes}
-        if (len(fallback_paths) != len(routes) or fallback_paths & route_pages
+        if (len(fallback_paths) != len(routes) or fallback_paths & (route_pages | companion_paths)
                 or output.resolve() in fallback_paths):
             raise ValueError("每条路线的离线备份须使用独立离线成品")
     if any(key not in {d for r in routes for d in r.days} for key in important):
@@ -290,7 +327,18 @@ def offline_files(comparison):
             raise ValueError("离线备用稿与路线标题或日期不符")
         OfflineDocument().feed(text)
         label = re.sub(r'[\\/:*?"<>|\s]+', "-", route.label)[:72].strip(".-") or "方案"
-        files.append((f"{n:02d}-{label}.html", text.encode("utf-8")))
+        if route.prep is not None:
+            design = trip_design(route.path,route.trip)
+            if text != render_offline(route.trip,design):
+                raise ValueError("离线路书已过期，请按当前行程重新生成")
+            backup = route.prep_backup.read_text(encoding="utf-8")
+            if backup != pages.render_preparation(route.trip,route.prep,design)[1]:
+                raise ValueError("离线准备页已过期，请重新生成")
+            OfflineDocument().feed(backup)
+            files.append((f"{n:02d}-{label}-路书.html", text.encode("utf-8")))
+            files.append((f"{n:02d}-{label}-行前准备.html", backup.encode("utf-8")))
+        else:
+            files.append((f"{n:02d}-{label}.html", text.encode("utf-8")))
     return files
 
 
@@ -344,7 +392,7 @@ def install_outputs(output, comparison, page, archive=None):
                 raise
 
 
-def sync_comparison(folder, origin, cfg, comparison, slug, page, *, dry_run=False, expected_base=None):
+def sync_comparison(folder, origin, cfg, comparison, slug, page, *, dry_run=False, expected_base=None, before_commit=None):
     """Update just the bound comparison page in an isolated Git index."""
     if not SLUG.fullmatch(slug):
         raise ValueError("对照页目录使用 YYYYMMDD-拼音")
@@ -378,6 +426,10 @@ def sync_comparison(folder, origin, cfg, comparison, slug, page, *, dry_run=Fals
         if not pages.eligible(route.path, public_trip):
             raise pages.PublicationError("线上子路线不是正式攻略")
         compare_identity(pages.redact(route.trip), public_trip)
+        if route.prep is not None:
+            live, backup = (f"{route.slug}/{filename}" for filename in ("prepare.html","prepare_offline.html"))
+            files[live], files[backup] = read(live),read(backup)
+            check_paired_source(public_trip, route.prep, body, files[live], files[backup])
         files[name] = body
     name = f"{slug}/index.html"
     if slug in paths or any(p.startswith(f"{slug}/") for p in paths):
@@ -387,6 +439,8 @@ def sync_comparison(folder, origin, cfg, comparison, slug, page, *, dry_run=Fals
     else:
         old = ""
     files[name] = page
+    if before_commit and not dry_run:
+        before_commit()
     if dry_run or old == page:
         return base, files, old != page
     blob = git("hash-object", "-w", "--stdin", data=page.encode()).decode().strip()
@@ -433,15 +487,14 @@ def main():
             pages.target(cfg)
             origin = "https://github.com/" + cfg["repository"] + ".git"
             with TemporaryDirectory(prefix="guide-comparison-") as folder:
-                base, _, changed = sync_comparison(folder, origin, cfg, comparison, args.pages_path,
-                                                       page, dry_run=True)
-                install_outputs(output, comparison, page, archive)
+                sha, files, changed = sync_comparison(
+                    folder, origin, cfg, comparison, args.pages_path, page, dry_run=args.dry_run,
+                    before_commit=lambda: install_outputs(output, comparison, page, archive))
                 if args.dry_run:
-                    print("预览，未上传", args.pages_path + "/index.html" if changed else "远端已一致")
+                    if archive:
+                        offline_files(comparison)
+                    print("预览，未替换本地文件或上传", args.pages_path + "/index.html" if changed else "远端已一致")
                     return
-            with TemporaryDirectory(prefix="guide-comparison-") as folder:
-                sha, files, _ = sync_comparison(folder, origin, cfg, comparison, args.pages_path, page,
-                                                expected_base=base)
             try:
                 pages.verify(cfg, sha, files)
             except pages.PublicationError:

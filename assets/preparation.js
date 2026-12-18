@@ -17,7 +17,7 @@
   const upcoming=()=>P.events.filter(relevant).sort(sort);
   const needs=ev=>!B.state.done[ev.id] && !(ev.type==='起售' && ev.group && record(ev.group).status==='booked');
   const conflict=g=>!active(g) && record(g.id).status==='booked';
-  const retiredLabel=r=>'旧预订待核 · '+r.revision+' · '+r.id+' / '+tag(r.choice)+(r.note?'　'+r.note:'');
+  const retiredLabel=r=>'旧预订待核 · '+r.revision+' · '+(r.label?r.label+' · ':'')+r.id+' / '+tag(r.choice)+(r.note?'　'+r.note:'');
   const sections=['日历','交通','租车','住宿','预约','玩法','行李','反馈'].filter(c=>
     ['日历','反馈'].includes(c)|| c==='行李' && P.packing.length || P.groups.some(g=>g.category===c));
   const icons='<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8l8-3 9 3 7-3v20l-7 3-9-3-8 3zM12 5v20M21 8v20"/><path d="M6 20l7-5 4 2 8-7"/></svg>';
@@ -167,8 +167,10 @@
     window.scrollBy(0,-root.querySelector('.rail').offsetHeight-8);
   }
   function handoff(){
-    const records=P.groups.map(g=>({id:g.id,...record(g.id),active:active(g),title:g.title,
-      selected_title:record(g.id).choice?option(g).title:''}));
+    const records=P.groups.map(g=>{
+      const {choice,status,note}=record(g.id);
+      return {id:g.id,choice,status,note,active:active(g),title:g.title,selected_title:choice?option(g).title:''};
+    });
     return {format:'travel-feedback/1',trip_id:P.trip_id,revision:P.revision,exported:new Date().toISOString(),
       records,answers:P.questions.filter(active).map(q=>({id:q.id,title:q.title,text:B.state.answers[q.id]||''})),
       handled:upcoming().filter(v=>B.state.done[v.id]).map(v=>v.id),feedback:B.state.feedback};
@@ -247,7 +249,9 @@
     if(d.status){
       const prev=record(d.status);
       if(prev.status==='booked' && !confirm('修改网页中的预订记录？平台订单不会随之更改。')){t.value=prev.status;return;}
-      if(!B.update(s=>{s.records[d.status]={...prev,status:t.value,choice:['pending','skip'].includes(t.value)?'':prev.choice};},'status'))render();
+      const g=group(d.status);
+      const label=t.value==='booked'?[g.use_date,g.title,option(g).title].join(' · ').slice(0,180):undefined;
+      if(!B.update(s=>{s.records[d.status]={...prev,label,status:t.value,choice:['pending','skip'].includes(t.value)?'':prev.choice};},'status'))render();
     }
     if(d.done)B.update(s=>{s.done[d.done]=t.checked;},'done');
     if(d.pack)B.update(s=>{s.packed[d.pack]=t.checked;},'pack');

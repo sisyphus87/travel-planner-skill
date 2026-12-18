@@ -1004,7 +1004,16 @@ def _valid_price_field(obj: Any, label: str) -> str | None:
     """返回错误信息，无错返回 None。"""
     if not isinstance(obj, dict):
         return f"{label} 缺 price/fare 对象"
-    src = (obj.get("source") or "").strip()
+    src = str(obj.get("source") or "").strip()
+    for name in ("min", "max", "total_min", "total_max", "quantity"):
+        n = obj.get(name)
+        if n is not None and (type(n) not in (float, int) or not math.isfinite(n) or n < 0):
+            return f"{label} 数值须为非负数字"
+    for lo, hi in (("min", "max"), ("total_min", "total_max")):
+        if obj.get(hi) is not None and (obj.get(lo) is None or obj[lo] > obj[hi]):
+            return f"{label} 价格区间无效"
+    if obj.get("quantity", 1) == 0 or ("quantity" in obj and obj["quantity"] is None):
+        return f"{label} 数量须为正数"
     if src in V10_BAD_SOURCES or not src:
         return f"{label} source 缺失或禁止（{src!r}）"
     if src not in V10_ALLOWED_SOURCES:
@@ -1018,12 +1027,10 @@ def _valid_price_field(obj: Any, label: str) -> str | None:
                 raise ValueError()
         except ValueError:
             return f"{label} 缺有效的带时区查询时间"
-        for name in ("min", "max", "total_min", "total_max"):
-            n = obj.get(name)
-            if n is not None and (type(n) not in (float, int) or not math.isfinite(n) or n < 0):
-                return f"{label} 价格须为非负数字"
     unit = obj.get("unit")
     if unit == "free":
+        if any(obj.get(k) for k in ("min","max","total_min","total_max")):
+            return f"{label} 免费项目金额必须为零"
         return None
     if obj.get("min") is None and obj.get("max") is None:
         return f"{label} 缺 min/max"
@@ -1057,11 +1064,25 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
     days = trip.get("days") or []
     line_min, line_max = 0.0, 0.0
 
-    def _add_price(obj: Any) -> None:
+    seen_costs = {}
+    def _add_price(obj: Any, fallback=None) -> None:
         nonlocal line_min, line_max
         if not isinstance(obj, dict):
             return
+        if obj.get("excluded") is True:
+            return
         a, b = _price_totals(obj)
+        key = obj.get("cost_id")
+        if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", key)):
+            errors.append("cost_id 须为稳定的短编号")
+            return
+        ref = ("cost", key) if key else fallback
+        if ref is not None:
+            if ref in seen_costs:
+                if seen_costs[ref] != (a,b):
+                    errors.append("同一消费项目金额不一致，请核对 cost_id 和订单总额")
+                return
+            seen_costs[ref] = (a,b)
         line_min += a
         line_max += b
 
@@ -1079,7 +1100,7 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
                 if err:
                     errors.append(err)
                 else:
-                    _add_price(p.get("price"))
+                    _add_price(p.get("price"), ("poi",d.get("day"),p.get("idx", i+1)))
             for j, sc in enumerate(p.get("slot_costs") or []):
                 if not isinstance(sc, dict):
                     warnings.append(f"{day_label}.pois[{i}].slot_costs[{j}] 非对象")
@@ -1089,12 +1110,19 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
                 err = _valid_price_field(sc.get("price"), f"{day_label}.pois[{i}].slot_costs[{j}]")
                 if err:
                     warnings.append(err)
+                elif sc["price"].get("cost_id") is not None:
+                    # Legacy slots mirror POIs, meals and fares. Only identified lines can be distinct costs.
+                    _add_price(sc["price"])
         for i, t in enumerate(d.get("transports") or []):
             if not isinstance(t, dict):
                 continue
             if t.get("rental_id") and t.get("mode") == "driving":
                 if t.get("fare") is not None:
                     errors.append(f"{day_label}.transports[{i}] 租车自驾不填车费")
+                continue
+            if t.get("fare_pending") is True:
+                if t.get("fare") is not None or "待核" not in str(t.get("description","")):
+                    errors.append(f"{day_label}.transports[{i}] 待核车费不能同时报价，须在说明中标明待核")
                 continue
             err = _valid_price_field(t.get("fare"), f"{day_label}.transports[{i}]")
             if err:
@@ -1121,36 +1149,51 @@ def check_v10(trip: dict[str, Any]) -> dict[str, Any]:
     hotels = [trip["hotel"]] if trip.get("hotel") else (trip.get("hotels") or [])
     for i, hotel in enumerate(hotels):
         hotel_price = hotel.get("price")
-        if isinstance(hotel_price, dict) and hotel_price.get("source") in OTA_PRICE_SOURCES:
+        if hotel_price is not None:
             err = _valid_price_field(hotel_price, "hotel.price" if trip.get("hotel") else f"hotels[{i}].price")
             if err:
                 errors.append(err)
                 continue
-        _add_price(hotel_price)
+        _add_price(hotel_price, ("hotel", hotel.get("name"), i))
     for i, pb in enumerate(trip.get("prebook") or []):
         if not isinstance(pb, dict):
             continue
         price = pb.get("price")
-        if isinstance(price, dict) and price.get("source") in OTA_PRICE_SOURCES:
+        if price is not None:
             err = _valid_price_field(price, f"prebook[{i}].price")
             if err:
                 errors.append(err)
                 continue
-        if "机票" in (pb.get("item") or ""):
-            _add_price(price)
+        if price is None or pb.get("status") == "not_required":
+            continue
+        # Older records reference a named stay or a priced stop instead of a cost ID.
+        item = pb.get("item")
+        hotel_matches = [j for j,h in enumerate(hotels) if item and h.get("name") == item and h.get("price")]
+        if len(hotel_matches) == 1:
+            ref = ("hotel", item, hotel_matches[0])
+        elif pb.get("poi_idx") and not pb.get("legs") and not pb.get("service_no"):
+            ref = ("poi", pb.get("day"), pb["poi_idx"])
+            if seen_costs.get(ref) == (0, 0):
+                ref = None  # Free station or gate, separate paid ticket.
+        else:
+            ref = ("group", pb["group"]) if pb.get("group") else None
+        _add_price(price, ref)
 
     bs = trip.get("budget_summary")
     if isinstance(bs, dict) and (bs.get("source") == "demo-estimate" or
                                  "演示/迁移价格" in str(bs.get("disclaimer", ""))):
         errors.append("演示预算不能作为本次定稿金额，请按本次实查重新汇总")
-    if isinstance(bs, dict) and bs.get("total_min") is not None:
-        bmin, bmax = float(bs["total_min"]), float(bs.get("total_max") or bs["total_min"])
-        if line_min > 0 and bmin > 0:
-            diff = abs(bmin - line_min) / bmin
-            if diff > V10_BUDGET_TOLERANCE:
-                warnings.append(
-                    f"budget_summary.total_min({bmin:.0f}) 与时间轴明细加总({line_min:.0f}) 偏差 {diff*100:.0f}%"
-                )
+    if isinstance(bs, dict):
+        for field, actual in (("total_min", line_min), ("total_max", line_max)):
+            if field not in bs:
+                continue
+            expected = bs[field]
+            if type(expected) not in (int,float) or not math.isfinite(expected) or expected < 0:
+                errors.append(f"budget_summary.{field} 总额无效")
+            elif abs(expected - actual) > max(0.005, expected * V10_BUDGET_TOLERANCE):
+                warnings.append(f"budget_summary.{field}({expected:g}) 与明细加总({actual:g}) 不一致")
+        if not errors and bs.get("total_min",0) > bs.get("total_max", float("inf")):
+            errors.append("预算下限高于上限")
 
     if errors:
         return {

@@ -190,7 +190,7 @@ def _fetch_direction(
             "distance_m": distance_m,
             "path": path,
             "source": "amap-rest-api",
-            "fare_per_person": cost if cost > 0 else 3.0,
+            "fare_per_person": cost if cost > 0 else None,
             "transit_summary": transit_desc,
         }
     endpoint = {
@@ -207,7 +207,7 @@ def _fetch_direction(
     duration_min = max(1, int(int(p0.get("duration", 0)) / 60))
     distance_m = int(p0.get("distance", 0))
     path = extract_walking_polyline(rest)
-    taxi = p0.get("taxi_cost")
+    taxi = p0.get("taxi_cost") or rest.get("route", {}).get("taxi_cost")
     fare_fixed = float(taxi) if taxi else 0.0
     return {
         "mode": mode if mode != "biking" else "biking",
@@ -220,27 +220,28 @@ def _fetch_direction(
     }
 
 
-def build_fare(mode: str, party: int, route: dict[str, Any]) -> dict[str, Any]:
+def build_fare(mode: str, party: int, route: dict[str, Any]) -> dict[str, Any] | None:
     if mode == "walking":
         return {
             "min": 0.0, "max": 0.0, "currency": "CNY", "unit": "free", "quantity": 1,
             "total_min": 0.0, "total_max": 0.0, "label": "步行",
             "source": "computed", "source_ref": "零元交通",
         }
-    if mode in ("transit", "subway", "bus", "metro"):
-        pp = route.get("fare_per_person", 3.0)
-        return {
-            "min": pp, "max": pp + 3, "currency": "CNY", "unit": "per_person",
-            "quantity": party, "total_min": pp * party, "total_max": (pp + 3) * party,
-            "label": "公交/地铁", "source": "amap-rest-api",
-            "source_ref": "direction/transit cost",
-        }
-    fixed = route.get("fare_fixed") or 25.0
-    return {
-        "min": fixed, "max": fixed + 15, "currency": "CNY", "unit": "fixed", "quantity": 1,
-        "total_min": fixed, "total_max": fixed + 15, "label": "打车",
-        "source": "amap-rest-api", "source_ref": "direction/driving taxi_cost",
-    }
+    transit = mode in ("transit", "subway", "bus", "metro")
+    value = route.get("fare_per_person" if transit else "fare_fixed")
+    if (not transit and mode not in ("driving", "taxi") or type(value) not in (int, float)
+            or not math.isfinite(value) or value <= 0):
+        return None
+    count = party if transit else 1
+    return dict(min=value, max=value, currency="CNY", unit="per_person" if transit else "fixed",
+                quantity=count, total_min=value*count, total_max=value*count,
+                label="公交/地铁" if transit else "打车", source="amap-rest-api",
+                source_ref="direction/transit cost" if transit else "direction/driving taxi_cost")
+
+
+def fare_fields(route, party):
+    quote = build_fare(route["mode"], party, route)
+    return {"fare": quote} if quote else {"fare_pending": True}
 
 
 def first_skips_morning(pois: list[Any], trip: dict[str, Any], day_num: int) -> bool:
@@ -278,13 +279,15 @@ def leg_description(
     to_name: str,
     route: dict[str, Any] | None = None,
 ) -> str:
+    if route and build_fare(mode, 1, route) is None:
+        to_name += " · 车费待核，未计入预算"
     summary = (route or {}).get("transit_summary")
     if summary:
         if kind == "morning":
             return f"{summary} 酒店 → {to_name}（约 {duration} 分钟）"
         if kind == "arrival":
-            return f"{summary} {from_name} → 酒店（约 {duration} 分钟）"
-        return f"{summary} {from_name} → 酒店（约 {duration} 分钟）"
+            return f"{summary} {from_name} → {to_name}（约 {duration} 分钟）"
+        return f"{summary} {from_name} → {to_name}（约 {duration} 分钟）"
     mode_zh = {
         "walking": "步行",
         "transit": "公交/地铁",
@@ -296,8 +299,8 @@ def leg_description(
     if kind == "morning":
         return f"{mode_zh} 酒店 → {to_name}（约 {duration} 分钟）"
     if kind == "arrival":
-        return f"{mode_zh} {from_name} → 酒店（约 {duration} 分钟）"
-    return f"{mode_zh} {from_name} → 酒店（约 {duration} 分钟）"
+        return f"{mode_zh} {from_name} → {to_name}（约 {duration} 分钟）"
+    return f"{mode_zh} {from_name} → {to_name}（约 {duration} 分钟）"
 
 
 def first_is_arrival(pois: list[Any], day_num: int) -> bool:
@@ -397,6 +400,8 @@ def repair_hotel_legs(trip: dict[str, Any], key: str) -> int:
             hint = commute_hint(trip, day.get("day", 0))
             mode = pick_mode(dist, hint)
             route = finalize_route(key, amap_direction(key, mode, origin, dest, city), origin, dest, city)
+            t.pop("fare", None)
+            t.pop("fare_pending", None)
             t.update({
                 "mode": route["mode"],
                 "duration_min": route["duration_min"],
@@ -404,7 +409,7 @@ def repair_hotel_legs(trip: dict[str, Any], key: str) -> int:
                 "distance_m": route["distance_m"],
                 "path": route["path"],
                 "source": route["source"],
-                "fare": build_fare(route["mode"], party, route),
+                **fare_fields(route, party),
             })
             fixed += 1
     return fixed
@@ -448,7 +453,7 @@ def add_legs(trip: dict[str, Any], key: str) -> int:
                 "distance_m": route["distance_m"],
                 "path": route["path"],
                 "source": route["source"],
-                "fare": build_fare(route["mode"], party, route),
+                **fare_fields(route, party),
             })
             added += 1
 
@@ -465,7 +470,7 @@ def add_legs(trip: dict[str, Any], key: str) -> int:
                 "distance_m": route["distance_m"],
                 "path": route["path"],
                 "source": route["source"],
-                "fare": build_fare(route["mode"], party, route),
+                **fare_fields(route, party),
             })
             added += 1
 
@@ -482,7 +487,7 @@ def add_legs(trip: dict[str, Any], key: str) -> int:
                 "distance_m": route["distance_m"],
                 "path": route["path"],
                 "source": route["source"],
-                "fare": build_fare(route["mode"], party, route),
+                **fare_fields(route, party),
             })
             added += 1
 

@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.parse import unquote
 
-from check_plan import public_only
+from check_plan import public_only, check_public_fields
 from render_checklist import all_days, variant_suffix
 from trip_bundle import js_data, schema, render_preparation, validate_prep
 from trip_slug import city_slug
@@ -117,7 +117,10 @@ def embedded(page):
 def check_pair(page, flat):
     trip = embedded(page)
     public_only(trip)
+    check_public_fields(trip)
     flat_text = html.unescape(re.sub(r"<[^>]*>", "", flat))
+    if trip.get("edition") and f'data-revision="{html.escape(trip["revision"])}"' not in flat:
+        raise PublicationError("离线路书版本与网页不符")
     if (not trip.get("days") or any("weather_points" in d for d in all_days(trip))
             or trip["trip_name"].split("（")[0].strip() not in flat_text
             or trip != redact(trip) or re.search(r"<(?:script|details|input)\b", flat, re.I)
@@ -301,6 +304,46 @@ def reading_codes(page, trip, base):
     return page.replace("<!-- READING_CODES -->", "".join(parts), 1)
 
 
+def check_upgrade(previous, current):
+    """IDs are storage keys. Reject ambiguous reuse before changing a shared site."""
+    if previous == current:
+        return
+    if previous["revision"] == current["revision"]:
+        raise PublicationError("准备内容已更新，请同时更新路书和准备页的 revision")
+    def indexed(rows):
+        return {r["id"]: r for r in rows}
+
+    changed = []
+    for field, attrs in (("groups", ("category","use_date","end_date","branch")),
+                         ("events", ("type","date","time","use_date","group","when","leg_index"))):
+        old, new = indexed(previous[field]), indexed(current[field])
+        for key in sorted(old.keys() & new.keys()):
+            a,b = old[key],new[key]
+            if any(a.get(k)!=b.get(k) for k in attrs):
+                changed.append(key)
+                continue
+            if field != "groups":
+                continue
+            before,after = indexed(a["options"]),indexed(b["options"])
+            for opt in sorted(before.keys() & after.keys()):
+                def identity(o):
+                    if b["category"] == "住宿":
+                        return o.get("lookup") or o["title"]
+                    if b["category"] == "交通":
+                        return o.get("service_no") or re.findall(
+                            r"(?<![A-Z0-9])[A-Z][A-Z0-9]?\s?\d{2,5}(?!\d)",o["title"]+" "+o["detail"])
+                    return o.get("lookup")
+                if identity(before[opt]) != identity(after[opt]):
+                    changed.append(key+"/"+opt)
+    def packing(data):
+        return {(kit["id"],i["id"]):i["text"] for kit in data["packing"] for i in kit["items"]}
+    before, after = packing(previous),packing(current)
+    changed.extend("/".join(k) for k in sorted(before.keys() & after.keys()) if before[k] != after[k])
+    if changed:
+        raise PublicationError("以下编号对应的日期、班次、住宿或提醒已改变，请换用新编号并核对关联项：" +
+                               "、".join(changed[:12]))
+
+
 def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False, prep_pair=None):
     # No checkout, hooks from the repository, local index or working files involved.
     def git(*args, data=None):
@@ -343,6 +386,8 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
         old = read(prepare).partition("<script>window.prepData=")[2]
         if not old or json.JSONDecoder().raw_decode(old)[0].get("trip_id") != trip.get("trip_id"):
             raise PublicationError("准备页属于其他行程，未覆盖")
+        current = prep_pair[0].partition("<script>window.prepData=")[2]
+        check_upgrade(json.JSONDecoder().raw_decode(old)[0], json.JSONDecoder().raw_decode(current)[0])
     if "<!-- READING_CODES -->" in page:
         page = reading_codes(page, trip, cfg["site"] + slug + "/")
         check_pair(page, flat)

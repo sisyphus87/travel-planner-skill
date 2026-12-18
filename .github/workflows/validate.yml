@@ -3,6 +3,7 @@ name: validate
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,14 +23,27 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install qrcode==8.2
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+
       - name: Compile scripts
         run: python -m py_compile scripts/*.py
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
-      - name: Test weather client and service offline
-        run: node --test tests/weather.test.cjs
+      - name: Exercise local records, variants, reading, maps and weather
+        run: node --test --test-concurrency=1 tests/*.test.cjs
+
+      - name: Verify all four anonymous guide pages
+        run: |
+          demo="$(mktemp -d)"
+          cp examples/paired/trip*.json "$demo/"
+          echo '{"trip_id":"example-paired","kind":"private_plan","pending_decisions":["room"]}' > "$demo/trip.plan.json"
+          python3 scripts/build_guide.py "$demo/trip.json" --local-only
 
       - name: Validate example strictly
         run: python scripts/validate.py examples/chengdu-2026-09-18.json --pretty --fail-on-warn --as-of 2026-08-24
