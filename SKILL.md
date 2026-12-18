@@ -22,6 +22,7 @@ description: 默认用于中国大陆行程编排、初版路书与行前准备�
 | 选住区、换酒店、查负评 | [酒店选择](references/hotel-planning.md) · [国内比价](references/domestic-ota.md) | 先看每日首末站，再给稳定编号的分店候选、同条件价格与真实住客负评。单查只给清单，完整攻略同步放入行前准备 |
 | 要不要自驾、在哪取还车 | [租车网点与接驳](references/rental.md) | 比较用时与驾驶负担，查神州、一嗨、哈啰附近网点。只落实确认的取还安排，跳过租车比价和估价 |
 | 查房价、航班、火车、门票或预算 | [按品类查 OTA](references/domestic-ota.md) · [计价与去重](references/price-research.md) | 交代适用条件、查询时间和未核项。单家受限只暂停该渠道，继续其他适用渠道和日期 |
+| 户外徒步、爬山、登山或穿越 | [徒步路线图与两步路](references/hiking.md) | 每条徒步线在当天起点配图，跟随分组和方案切换，离线可看。有匹配的两步路实走记录就附推荐原链 |
 | 查景点、路线、接驳 | [查证分工](planning-guide.md#research) · [高德路线](references/amap-mcp-usage.md) | 回答本次可行性、用时或选择。区分官方规则和体验 |
 | 找当地美食、选餐厅、临时换店 | [本地美食与每日用餐](references/meal-recommendations.md) | 分清全城探索和当餐选择。保留已定餐次，只按用户决定改路线与费用 |
 | 查天气、临行复核、现场求助 | [天气与预警](references/weather.md) · [时效与安全](references/recheck-and-safety.md) | 先解决当下问题，给可执行的备选和复核时间 |

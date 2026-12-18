@@ -6,6 +6,7 @@ from string import Template
 from urllib.parse import quote
 import re
 
+from hiking import hike_html
 from check_plan import public_only
 from render_guides import day_context, guide_slots, reading_text, slot_html
 from render_checklist import actions, day_options
@@ -74,6 +75,7 @@ def render_day(trip, day, actions=(), *, alternate=False):
             parts.append(f'<p>{e(p["note"])}</p>')
         if p.get("why") and p.get("why") != p.get("note"):
             parts.append(f'<p>{e(p["why"])}</p>')
+        parts.append(hike_html(p, online=False))
         if p.get("idx"):
             parts.append(slot_html(slots.get(p["idx"], []), interactive=False))
         if p.get("reading"):

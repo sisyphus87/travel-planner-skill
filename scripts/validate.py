@@ -30,9 +30,11 @@ from urllib.parse import urlparse
 
 if __package__:
     from .check_plan import check_journeys, minutes, weather_id, check_stays, party_paths
+    from .hiking import check_hike
     from .food_guide import food_index
 else:
     from check_plan import check_journeys, minutes, weather_id, check_stays, party_paths
+    from hiking import check_hike
     from food_guide import food_index
 
 
@@ -224,11 +226,24 @@ def _is_http_url(value: Any) -> bool:
 
 # ===== V0：核心数据完整性 =====
 
+def _day_variants(trip):
+    for day in trip.get("days") or []:
+        if isinstance(day, dict):
+            yield day
+            if isinstance(day.get("variants"), list):
+                yield from (v for v in day["variants"] if isinstance(v, dict))
+
+
 def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
     """阻断空计划、缺坐标、重复 idx 和无效 transport 端点。"""
     errors: list[str] = []
     if isinstance(trip.get("days"), list):
         try:
+            for day in _day_variants(trip):
+                if isinstance(day.get("pois"), list):
+                    for stop in day["pois"]:
+                        if isinstance(stop, dict):
+                            check_hike(stop)
             food_index(trip)
         except ValueError as exc:
             errors.append(str(exc))
@@ -675,7 +690,7 @@ def check_v6(day: dict[str, Any]) -> dict[str, Any]:
     outdoor_pois = [
         p for p in pois
         if p.get("weather_sensitive") is True
-        or p.get("type") == "outdoor"
+        or p.get("hike") or p.get("type") == "outdoor"
         or any(k in (p.get("tags") or []) for k in ("outdoor", "户外", "露台", "天台", "观景"))
     ]
     if not outdoor_pois:
@@ -1341,13 +1356,14 @@ def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]
     has_weather_risk = bool(trip.get("weather_plan")) or any(
         isinstance(poi, dict) and (
             poi.get("weather_sensitive") is True
-            or poi.get("type") == "outdoor"
+            or poi.get("hike") or poi.get("type") == "outdoor"
             or any(tag in {"outdoor", "户外", "露台", "天台", "观景"} for tag in (poi.get("tags") or []))
         )
-        for day_item in trip.get("days") or [] if isinstance(day_item, dict)
-        for poi in day_item.get("pois") or []
+        for day_item in _day_variants(trip)
+        if isinstance(day_item.get("pois"), list)
+        for poi in day_item["pois"]
     )
-    if has_weather_risk or trip.get("weather_endpoint") or any(isinstance(d, dict) and d.get("weather_points") for d in trip.get("days", [])):
+    if has_weather_risk or trip.get("weather_endpoint") or any(d.get("weather_points") for d in _day_variants(trip)):
         has_weather_risk = True
         required.add("weather")
     if trip.get("safety_notes"):

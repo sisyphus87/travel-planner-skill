@@ -7,6 +7,12 @@ from urllib.parse import urlsplit
 import re
 
 
+if __package__:
+    from .hiking import check_hike
+else:
+    from hiking import check_hike
+
+
 def texts(value, field):
     if value is None:
         return []
@@ -64,6 +70,7 @@ def guide_slots(day):
     for p in pois:
         if not isinstance(p, dict):
             raise ValueError("站点应为对象")
+        check_hike(p)
         if "xhs_query" in p or "xhs_url" in p:
             raise ValueError("请将旧搜索按钮改成已核实的 reading，缺合适原帖则省略")
         idx = p.get("idx")

@@ -72,6 +72,20 @@ function inspect({days, retired, staticPage}) {
       if (p.service_no && (!contains(row,p.service_no) || !contains(row,p.depart_time || p.time)))
         fail('时间线漏班次或发车时刻')
       if (p.visit_tip && !contains(row,p.visit_tip)) fail('第'+(j+1)+'站游玩提示遗漏')
+      const hike = row.querySelector('figure.hike')
+      if (Boolean(hike) !== Boolean(p.hike)) fail('徒步图与当前站点或方案不符')
+      if (hike && p.hike) {
+        const {title, mode, stops, basis, bulu, track} = p.hike
+        const labels = all('ol li', hike)
+        const refs = all('a', hike)
+        if (!visible(hike.querySelector('svg path')) || !contains(hike,title) || !contains(hike,mode) ||
+            !contains(hike,basis) || !contains(hike,track ? '轨迹简图' : '节点示意') ||
+            labels.length !== stops.length || stops.some((s,i) => !contains(labels[i],s)) ||
+            all('svg g',hike).length !== stops.length) fail('徒步路线、依据或节点顺序错误')
+        if (refs.length !== Number(Boolean(bulu && !staticPage)) || (bulu &&
+            (!contains(hike,bulu.title) || !contains(hike,bulu.reason) ||
+            (!staticPage && refs[0]?.getAttribute('href') !== bulu.url)))) fail('两步路推荐与当前路线不符')
+      }
       const reading = p.reading
       const entry = row.querySelector(staticPage ? '.book-tip' : 'a[data-reading]')
       if (Boolean(entry) !== Boolean(reading)) fail('精选笔记与站点不符')

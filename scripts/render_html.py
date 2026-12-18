@@ -20,6 +20,7 @@ from render_checklist import digest, render_checklist, trip_key, all_days, varia
 from trip_bundle import asset, js_data, schema
 from render_guides import comparison_link, day_context, day_sources, guide_slots, slot_html
 from render_offline import flat_body
+from hiking import hike_html
 from food_guide import food_html
 
 from style_guide import ASSETS, LINK, style_guide, trip_design
@@ -104,6 +105,10 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=
         for key, content in (("context", day_context(day)), ("sources", day_sources(day))):
             if content:
                 components += f'<template id="{key}-{i}{suffix}">{content}</template>'
+        for poi in day.get("pois", []):
+            if poi.get("hike"):
+                slot = f'd{i}-p{int(poi["idx"])}'
+                components += f'<template id="hike-{slot}{suffix}">{hike_html(poi, online=True)}</template>'
         for idx, items in guide_slots(day).items():
             if items:
                 slot = str(i) if idx is None else f"d{i}-p{int(idx)}"

@@ -20,6 +20,7 @@
 | --- | --- |
 | 哪里值得去、何时拥挤、在哪里上车 | 复用本轮预检，按[共享服务](references/xhs-shared.md)处理版本提示，升级后重新核对账号。按[小红书研究](references/xhs-research.md)用点点初筛，再读独立原帖及评论。登录失效、错号或验证挑战时停止该渠道操作，立即[请求本人协助并复验](references/preparation.md#access)。专线、县际班车和直通车再向运营方核实 |
 | 哪天能去、车票和门票能否使用 | 官方核开放日、最后入场、放票、证件及变更。按[国内 OTA](references/domestic-ota.md)复用预检中的品类与额度检查，再按品类询价，铁路回 12306、航班回航司核规则。按[逐站起售与预约](references/preparation.md#calendar)记录放票时刻、乘车日与证据。授权过期只提示受影响的平台和本机配置入口，不回显凭据 |
+| 徒步怎么走、在哪里折返 | 每个徒步日和分组方案按[徒步路线图](references/hiking.md)画实际走法，优选匹配的两步路他人轨迹，附原链和取舍依据 |
 | 地点是否正确、能否赶上下一站 | 按[高德查询](references/amap-mcp-usage.md)核实具体分店、坐标、入口及主要移动段。市内出行实测方式与时长，长途票面与站间接驳分开记录 |
 | 哪家店顺路、是否值得订 | 按[餐饮规则](references/meal-recommendations.md)结合[美团候选](references/meituan-guide-research.md)、原帖评论和高德实查。核分店、营业、忌口和排队，不硬凑三餐。酒旅授权不能证明查过餐饮 |
 | 天气是否影响安排 | 按[国内天气与预警](references/weather.md)查实际游览点和日期，区分预报、实况与官方预警。超出预报期安排复查，分歧与未知单列。按[时效与安全](references/recheck-and-safety.md)写明触发条件、备选和影响 |
