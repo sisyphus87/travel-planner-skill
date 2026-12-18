@@ -141,8 +141,11 @@ test('street map fallback and AMap numbered stops work through generated itinera
   assert.deepEqual(await marks.allTextContents(), ['1', '2', '住']);
   assert.equal(requested.filter(host => host === 'webapi.amap.com').length, 1);
   await page.waitForFunction(() => document.querySelectorAll('.map-shifted').length >= 2);
-  for (const width of [320, 390, 1280]) {
+  for (const width of [320, 390, 412, 1280]) {
     await page.setViewportSize({width, height: 850});
+    // Wait for ResizeObserver and the scheduled marker layout, not the previous viewport's offsets.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() =>
+      requestAnimationFrame(() => requestAnimationFrame(done)))));
     await page.waitForFunction(() => {
       const dots = [...document.querySelectorAll('#map .map-dot')].map(e=>e.getBoundingClientRect()).filter(r=>r.width);
       const scale = document.querySelector('#map .amap-scalecontrol').getBoundingClientRect();

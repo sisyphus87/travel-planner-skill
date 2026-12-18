@@ -148,7 +148,8 @@
                   top < frame.top + 18 || top > frame.bottom - 18) continue;
               if (obstacles.some(r => left >= r.left - 17 && left <= r.right + 17 &&
                                       top >= r.top - 17 && top <= r.bottom + 17)) continue;
-              if (placed.some(p => Math.hypot(left - p.left, top - p.top) < 35)) continue;
+              // Reserve the 30px hit box plus the selected outline, including diagonal neighbours.
+              if (placed.some(p => Math.abs(left - p.left) < 35 && Math.abs(top - p.top) < 35)) continue;
               position = { left, top };
               break;
             }
