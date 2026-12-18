@@ -181,7 +181,8 @@ def xhs(live, local_only):
 def guide():
     assets = ("template.html", "offline.html", "guide.css", "food.css", "food.js",
               "companion.js", "companion.css", "ledger.js", "ledger.css", "ledger.html",
-              "preparation.js", "preparation.css", "reading.js", "weather-web.js", "map.js")
+              "preparation.js", "preparation.css", "reading.js", "weather-web.js",
+              "weather-ui.js", "weather.css", "map.js")
     if (run(sys.executable, SCRIPTS / "build_guide.py", "--help") is None or
             not all((ROOT / "assets" / name).is_file() for name in assets) or
             not all((SCRIPTS / name).is_file() for name in ("rail_sales.py", "review_feedback.py", "check_preparation.cjs"))):

@@ -388,6 +388,13 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
             raise PublicationError("准备页属于其他行程，未覆盖")
         current = prep_pair[0].partition("<script>window.prepData=")[2]
         check_upgrade(json.JSONDecoder().raw_decode(old)[0], json.JSONDecoder().raw_decode(current)[0])
+    # Site administrators provision this public, domain-restricted file separately.
+    # Never read its contents or carry a credential from the build machine to Git.
+    if (not trip.get("weather_endpoint") and paths.get("weather-site.json", [None])[0] == "100644"
+            and "<!-- WEATHER_SITE -->" in page):
+        meta = '<meta name="travel-weather-site" content="' + html.escape(cfg["site"], quote=True) + '">'
+        page = page.replace("<!-- WEATHER_SITE -->", meta, 1)
+        check_pair(page, flat)
     if "<!-- READING_CODES -->" in page:
         page = reading_codes(page, trip, cfg["site"] + slug + "/")
         check_pair(page, flat)

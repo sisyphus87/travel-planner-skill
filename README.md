@@ -162,7 +162,7 @@ python3 scripts/ota.py set-key amap
 
 按[平台授权说明](references/domestic-ota.md)逐个配置所需渠道。飞猪另需 Node.js 18+ 和 FlyAI。高德 Web 服务和旅行平台的凭据保存在本机 `~/.travel-planner/config`，请在终端输入密钥。网页内的高德地图另用 JS 密钥。`status` 只检查本地配置，授权是否有效要以实际查询为准。
 
-HTTPS 托管攻略默认在「和风天气设置」输入 API Host 和网站专用 API Key，支持和风控制台的「不限制」和「网站」两种应用限制设置。凭据不随网页发布。已有天气代理时可继续用 weather_endpoint。本机复核使用 Node.js 20+、和风 JWT 和高德 Web 服务凭据，详见[天气配置与预报范围](references/weather.md)。
+托管路书一眼显示天气和气温，点开可换地点、查逐小时预报和预警原文。刷新遇官方预警、恶劣天气或明显降温时提醒。站点可一次配置[限域网页 Key](references/weather.md#站点一次配置)，访客无需逐台设置。前端 Key 对访客可见，须获单独公开授权。已有代理可用 weather_endpoint。本机复核仍使用和风 JWT 和高德 Web 服务。
 
 ### 3. 在 Mac 上启用共享小红书服务
 

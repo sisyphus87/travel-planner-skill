@@ -86,7 +86,8 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=
             raise ValueError("天气模块包含非浏览器代码")
         weather = (ASSETS / "weather-web.js").read_text(encoding="utf-8").replace("/* WEATHER_SHARED */", shared)
     html = html.replace("/* WEATHER_WEB */", weather)
-    for marker, filename in (("MAP_MODULE", "map.js"), ("MAP_STYLE", "map.css"),
+    for marker, filename in (("WEATHER_UI", "weather-ui.js"), ("WEATHER_STYLE", "weather.css"),
+                          ("MAP_MODULE", "map.js"), ("MAP_STYLE", "map.css"),
                           ("READING_MODULE", "reading.js"), ("READING_STYLE", "reading.css")):
         token = f"/* {marker} */"
         if token in html:

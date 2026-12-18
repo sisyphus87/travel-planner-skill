@@ -101,7 +101,7 @@ def public_only(value):
                 str(value["weather_endpoint"])):
             raise ValueError("天气接口仅允许公开 HTTPS 地址加 /weather，本机测试可用回环端口，不含密钥、查询串或片段")
         if any(_weather_field(k) for k in value):
-            raise ValueError("和风网页凭据只在受信任的托管页面输入")
+            raise ValueError("行程不可包含和风凭据，请在托管站点单独配置天气")
         if any(str(k).lower() in {"qweather", "amap_mcp_key", "amap_web_key", "private_key", "jwt", "authorization"} for k in value):
             raise ValueError("行程不可含天气或地图凭据")
         if any(str(k).lower().replace("_", "") in {

@@ -153,6 +153,32 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(git("rev-parse", "main^"), before)
         self.assertEqual(git("log", "-1", "--format=%s", "main"), "competing")
 
+    @patch.object(pages, "api", return_value={"login": "mock", "id": 100})
+    def test_existing_site_weather_links_only_the_published_interactive_guide(self, api):
+        origin = self.root/"repo"
+        origin.mkdir()
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                            *args], cwd=origin).decode().strip()
+        git("init", "-q", "-b", "main")
+        git("commit", "--allow-empty", "-qm", "empty")
+        trip, page, flat = pair()
+        page = page.replace("<html>", "<html><head><!-- WEATHER_SITE --></head>")
+        def preview():
+            with TemporaryDirectory() as tmp:
+                return pages.sync_tree(tmp, str(origin), CFG, trip, page, flat, None, True)[2]
+        entry = "20270405-chengdu/index.html"
+        self.assertNotIn('name="travel-weather-site"', preview()[entry])
+        (origin/"weather-site.json").write_text('{"key":"TEST_DATA_NOT_FOR_PAGE"}')
+        git("add", "-f", "weather-site.json")
+        git("commit", "-qm", "public site configuration")
+        files = preview()
+        self.assertNotIn("weather-site.json", files)
+        self.assertIn('name="travel-weather-site" content="' + CFG["site"] + '"', files[entry])
+        self.assertNotIn("TEST_DATA_NOT_FOR_PAGE", str(files))
+        self.assertNotIn("travel-weather-site", files["20270405-chengdu/offline_flat.html"])
+        self.assertNotIn("travel-weather-site", page)
+
     @patch.object(build_guide, "browser_check")
     @patch.object(pages, "publish")
     def test_real_build_auto_sync_after_qa_and_offline_switches(self, publish, qa):

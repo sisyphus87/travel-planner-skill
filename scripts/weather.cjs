@@ -145,6 +145,20 @@ const temp = value => Number.isFinite(value?.value) ? Math.round(value.value) : 
 const amapTemp = value => Number.isFinite(value) || (hasText(value) && Number.isFinite(Number(value)))
 const amapTime = value => typeof value === 'string' ? value.replace(' ','T')+'+08:00' : ''
 const windScale = value => Number.isFinite(value) || hasText(value) ? value : null
+// Compare like with like in a single forecast run, never two stops or a day's low and high.
+function dailyDrop(days,date,offset) {
+  const end=Date.parse(date)+(offset===0?86400000:0)
+  const pair=[end-86400000,end].map(ms=>new Date(ms).toISOString().slice(0,10))
+  const [before,after]=pair.map(ymd=>days.find(r=>typeof r?.forecastStartTime==='string' &&
+    r.forecastStartTime.slice(0,10)===ymd))
+  if(!before || !after)return null
+  const gaps=['temperatureMax','temperatureMin'].map(field=>{
+    const a=before[field]?.value,b=after[field]?.value
+    if(!Number.isFinite(a)||!Number.isFinite(b)||a-b<8)return null
+    return {kind:field==='temperatureMax'?'最高温':'最低温',degrees:Math.round(a-b),from:Math.round(a),to:Math.round(b)}
+  }).filter(Boolean)
+  return gaps.length?{date:pair[1],...gaps.sort((a,b)=>b.degrees-a.degrees)[0]}:null
+}
 const attribution = data => Array.isArray(data?.metadata?.attributions) ? data.metadata.attributions.filter(hasText) : []
 const validResponse = {
   daily:data=>Array.isArray(data?.days),
@@ -159,10 +173,10 @@ const validResponse = {
 function weatherClient(q,a,clock=Date.now) {
   // Fixed manifest bounds cache growth. Collapse concurrent requests and cache errors briefly.
   const cache=new Map()
-  function get(mode,key,call) {
+  function get(mode,key,call,force=false) {
     const k=mode+':'+key, now=clock()
     const entry=cache.get(k)
-    if (entry && now<entry.until && entry.date===chinaDate(now)) return entry.promise
+    if (!force && entry && now<entry.until && entry.date===chinaDate(now)) return entry.promise
     const next={until:now+minutes[mode]*60000,date:chinaDate(now)}
     next.promise=Promise.resolve().then(call).then(data=>{
       if (!validResponse[mode](data)) throw Error('天气响应缺少必要字段')
@@ -172,15 +186,16 @@ function weatherClient(q,a,clock=Date.now) {
     cache.set(k,next)
     return next.promise
   }
-  async function lookup(p,date,offset) {
+  async function lookup(p,date,offset,{brief=false,force=false}) {
     const id=p.center.join(',')
-    const Q=mode=>get(mode,id,()=>q(mode,p))
+    const Q=mode=>get(mode,id,()=>q(mode,p),force)
+    const area=p.adcode || offset>3 ? null : get('area',id,()=>a('area',id),force)
     const A=async mode=>{
-      const code=p.adcode || (await get('area',id,()=>a('area',id))).data
-      return code ? get(mode,code,()=>a(mode,code)) : {}
+      const code=p.adcode || (await area)?.data
+      return code ? get(mode,code,()=>a(mode,code),force) : {}
     }
     const [daily,now,hours,rain,warning,forecast,live]=await Promise.all([
-      Q('daily'),offset===0?Q('now'):{},offset<=1?Q('hourly'):{},offset===0?Q('rain'):{},
+      Q('daily'),offset===0?Q('now'):{},!brief&&offset<=1?Q('hourly'):{},!brief&&offset===0?Q('rain'):{},
       offset<=1?Q('alert'):{},offset<=3?A('all'):{},offset===0?A('base'):{}
     ])
     const day=daily.data?.days.find(r=>typeof r?.forecastStartTime==='string' && r.forecastStartTime.slice(0,10)===date &&
@@ -200,32 +215,35 @@ function weatherClient(q,a,clock=Date.now) {
       .filter(h=>h.text!==null || h.temp!==null || h.rain!==null || h.wind!==null)
     const qday=day
       ? {day:day.daytime.condition.text,night:hasText(day.nighttime?.condition?.text)?day.nighttime.condition.text:null,min:temp(day.temperatureMin),
-         max:temp(day.temperatureMax),wind:windScale(day.daytime.wind?.scale),at:daily.at} : null
+         max:temp(day.temperatureMax),wind:windScale(day.daytime.wind?.scale),
+         nightWind:windScale(day.nighttime?.wind?.scale),drop:dailyDrop(daily.data.days,date,offset),at:daily.at} : null
     const ad=cast && fresh(amapTime(forecast.data.reporttime),24*60) ?
       {city:hasText(forecast.data.city)?forecast.data.city:null,day:cast.dayweather,night:hasText(cast.nightweather)?cast.nightweather:null,
        daytime:cast.daytemp,nighttime:cast.nighttemp,reported:forecast.data.reporttime} : null
     const result={label:p.label,daily:qday,amap:ad,
       now:current && fresh(current.validTime,120)
-        ? {text:current.condition.text,temp:temp(current.temperature),at:current.validTime} : null,
+        ? {text:current.condition.text,temp:temp(current.temperature),wind:windScale(current.wind?.scale),at:current.validTime} : null,
       amapNow:local && fresh(amapTime(local.reporttime),180)
         ? {city:hasText(local.city)?local.city:null,text:local.weather,temp:local.temperature,at:local.reporttime} : null,
       hourly,
       rain:rain.data && fresh(rain.data.updateTime,30) ? {text:rain.data.summary,at:rain.data.updateTime} : null,
       alerts,alertsIncomplete,alertAt:warning.at || null,
       attribution:[...new Set([daily,now,hours,rain,warning].flatMap(r=>attribution(r.data)))],
+      forecastAttribution:[...new Set([daily,now,hours,rain].flatMap(r=>attribution(r.data)))],
+      alertAttribution:attribution(warning.data),
       sources:{daily:daily.at,amap:forecast.at,hourly:hours.at},
     }
     result.missing=[!qday&&'和风逐日',offset<=3&&!ad&&'高德预报',offset<=1&&alerts===null&&'官方预警',
         offset<=1&&alertsIncomplete&&'官方预警不完整',
-        offset<=1&&!hourly.length&&'逐小时',offset===0&&!result.now&&'和风实况',offset===0&&!result.amapNow&&'高德实况',
-        offset===0&&!result.rain&&'短时降水'].filter(Boolean)
+        !brief&&offset<=1&&!hourly.length&&'逐小时',offset===0&&!result.now&&'和风实况',offset===0&&!result.amapNow&&'高德实况',
+        !brief&&offset===0&&!result.rain&&'短时降水'].filter(Boolean)
     return result
   }
-  return async day=>{
+  return async (day,options={})=>{
     const today=chinaDate(clock())
     const offset=(Date.parse(day.date)-Date.parse(today))/86400000
     const state=offset<0?'past':offset>9?'later':'available'
-    const points=state==='available'?await Promise.all(day.weather_points.map(p=>lookup(p,day.date,offset))):[]
+    const points=state==='available'?await Promise.all(day.weather_points.map(p=>lookup(p,day.date,offset,options))):[]
     return {day:day.day,date:day.date,weather_id:day.weather_id,today,state,points,checkedAt:new Date(clock()).toISOString()}
   }
 }
@@ -235,10 +253,13 @@ function normalizeAlerts(w,ms) {
   let alertsIncomplete=sources.length!==w.metadata.attributions.length
   if (!w.alerts.length) return {alerts:w.metadata.zeroResult===true&&!alertsIncomplete?[]:null,alertsIncomplete}
   const alerts=[]
+  const superseded=new Set(w.alerts.flatMap(v=>Array.isArray(v?.messageType?.supersedes)
+    ? v.messageType.supersedes.map(ref=>typeof ref==='string'?ref:ref?.id).filter(hasText):[]))
   for (const item of w.alerts) {
     const {senderName,issuedTime,expireTime,headline,description,instruction,effectiveTime,messageType}=item || {}
     const type=messageType?.code ?? messageType
-    if (typeof type==='string' && type.toLowerCase()==='cancel') continue
+    if (superseded.has(item?.id) || (typeof type==='string' && /^(cancel|test|exercise)$/i.test(type)) ||
+        /(?:解除|取消|撤销).{0,20}预警|预警.{0,8}(?:解除|取消|撤销)|演练|测试预警/.test(headline)) continue
     const hasExpiry=expireTime!=null && expireTime!==''
     const start=timestamp(effectiveTime==null || effectiveTime==='' ? issuedTime : effectiveTime)
     const end=timestamp(expireTime)

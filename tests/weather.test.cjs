@@ -26,6 +26,8 @@ test('unavailable, empty, expired, cancelled, upcoming and active warnings are d
   assert.deepEqual(normalizeAlerts(warning,time),{alerts:[],alertsIncomplete:false})
   const normalize=entries=>normalizeAlerts({...warning,alerts:entries},time)
   assert.deepEqual(normalize([{...alert,expireTime:'2026-01-01T09:59:00+08:00'},{messageType:{code:'cancel'}}]),unknown)
+  assert.deepEqual(normalize([{...alert,id:'old'},{...alert,messageType:{code:'cancel',supersedes:['old']}}]),unknown)
+  assert.deepEqual(normalize([{...alert,headline:'气象台解除大雾黄色预警'}]),unknown)
   assert.deepEqual(normalize([null]),{alerts:null,alertsIncomplete:true})
   const effectiveTime='2026-01-01T11:00:00+08:00'
   const normalized=normalize([alert,null,{...alert,headline:'晚些生效',effectiveTime},{...alert,headline:'缺正文',description:null}])
@@ -33,6 +35,22 @@ test('unavailable, empty, expired, cancelled, upcoming and active warnings are d
   assert.deepEqual(normalized.alerts.map(a=>[a.headline,a.status]),[['大雾预警','active'],['晚些生效','upcoming'],['缺正文','active']])
   assert.equal(normalized.alerts[1].effectiveTime,effectiveTime)
   assert.equal(normalizeAlerts({...warning,alerts:[{...alert,effectiveTime}]},Date.parse(effectiveTime)).alerts[0].status,'active')
+})
+test('cooling compares consecutive forecasts at one point, including month boundaries and sub-threshold decimals',async()=>{
+  const clock=()=>Date.parse('2026-01-31T09:00+08:00')
+  const row=(date,min,max)=>({forecastStartTime:date+'T00:00+08:00',daytime:{condition:{text:'晴'}},
+    temperatureMin:{value:min},temperatureMax:{value:max}})
+  const today=row('2026-01-31',-1,25)
+  async function drop(tomorrow,date='2026-01-31'){
+    const query=client(async mode=>mode==='daily'?{days:[tomorrow,today]}:null,()=>null,clock)
+    return (await query({...day,date})).points[0].daily.drop
+  }
+  const next=row('2026-02-01',-4,17)
+  assert.deepEqual(await drop(next),{date:'2026-02-01',kind:'最高温',degrees:8,from:25,to:17})
+  assert.deepEqual(await drop(next,'2026-02-01'),await drop(next))
+  assert.equal(await drop(row('2026-02-01',-8.99,17.01)),null)
+  assert.equal(await drop(row('2026-02-02',-16,9)),null)
+  assert.equal(await drop(row('2026-02-01',null,null)),null)
 })
 test('synthetic Ed25519 configuration signs and verifies a 15 minute JWT',()=>{
   const keys=crypto.generateKeyPairSync('ed25519')

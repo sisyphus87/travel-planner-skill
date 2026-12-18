@@ -74,7 +74,7 @@ python3 scripts/publish_pages.py --reviewed /path/to/trip.html /path/to/offline_
 
 ## 动态天气
 
-HTTPS 托管页默认通过[和风网站专用 API Key](weather.md#github-pages-上的动态天气)联网，用户在可信页面输入凭据。应用限制可选，发布时沿用已有设置，保留天气组件，核对产品范围、来源标注和失效回退。已有独立代理可显式配置 weather_endpoint。禁止发布密钥、私有清单或本地地址。
+已授权的站点可在项目根目录一次配置[限域天气](weather.md#站点一次配置)，或指定已有 weather_endpoint。普通发布只识别站点已有的 weather-site.json 并写入站点根地址，不传输本机凭据。单独公开网页 Key 前须确认白名单、产品权限和公开 Git 历史的授权。用空白会话检查天气、提醒与失效回退，所有离线备用件都不接入在线天气。
 
 ## 地图 Key
 

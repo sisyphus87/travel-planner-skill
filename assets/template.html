@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <!-- WEATHER_SITE -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{{TRIP_NAME}} · {{DATE_RANGE}}</title>
   <style>
@@ -1231,35 +1232,7 @@
       .day-card { page-break-after: always; }
       #map { display: none; }
     }
-    .wx,.wx-static { display:block; margin:10px 0 18px; font-size:15px; line-height:1.65; }
-    .wx { padding:14px 16px; background:var(--bg-soft); border:1px solid var(--line); border-radius:14px; }
-    .wx .wx-public{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-    .wx .wx-public a{display:inline-flex;align-items:center;min-height:40px;padding:5px 12px;border-radius:10px;background:white;color:var(--accent);border:1px solid var(--line);font-size:16px}
-    .wx .wx-public+small{display:block;font-size:15px;margin:8px 0}
-    .wx-top { display:grid; grid-template-columns:1fr auto; gap:0 8px; align-items:center; }
-    .wx-top .wx-stamp { grid-area:2/1; }
-    .wx-top b,.wx-place strong { color:var(--accent); font-size:17px; }
-    .wx-top button { grid-area:1/2/3/3; margin-left:auto; border:1px solid var(--line-strong); background:var(--bg-elevated); color:var(--accent); padding:8px 14px; border-radius:16px; font:inherit; cursor:pointer; }
-    .wx-top button:disabled { opacity:.65; }
-    .wx-web label { display:block; margin:6px 0; }
-    .wx-web input,.wx-web select,.wx-web details button { box-sizing:border-box; width:100%; min-width:0; padding:8px; border-radius:9px; border:1px solid var(--line-strong); color:inherit; background:var(--bg-elevated); font:inherit; font-size:16px; }
-    .wx-web select { margin:8px 0; text-overflow:ellipsis; }
-    .wx-web details button { color:var(--accent); width:auto; cursor:pointer; margin:6px 8px 4px 0; }
-    .wx-web input[type=checkbox] { width:auto; }
-    .wx-web .wx-body,.wx-web .wx-stamp { overflow-wrap:anywhere; text-wrap:pretty; }
-    @media (max-width:480px) {
-      .wx-web .wx-top button { grid-area:1/2; padding:5px 12px; }
-      .wx-web .wx-top .wx-stamp { grid-area:2/1/3/3; margin-top:4px; text-wrap:balance; }
-    }
-    .wx-web [hidden],.wx-web select:not([hidden]) + .wx-body .wx-place > strong { display:none!important; }
-    .wx-web select:not([hidden]) + .wx-body .wx-place { margin-top:0; border:0; padding-top:0; }
-    .wx-place { margin:10px 0; border-top:1px solid var(--line); padding-top:10px; }
-    .wx .wx-place p { margin:4px 0; font-size:15px; }
-    .wx small,.wx-stamp { display:block; color:var(--fg-muted); font-size:14px; }
-    .wx details { margin:8px 0; }
-    .wx summary { cursor:pointer; font-weight:600; }
-    .wx .wx-alert,.wx .wx-caution { background:#fff4df; color:#803516; border-radius:8px; padding:8px 12px; }
-    .wx .wx-alert summary { font-size:17px; text-wrap:balance; }
+    /* WEATHER_STYLE */
   </style>
   <style>/* READING_STYLE */</style>
   <link rel="stylesheet" href="guide.css">
@@ -2638,126 +2611,8 @@
         }
         return null;
       }
-      // Only the selected day is sent to the configured origin. Preserve the itinerary snapshot.
-      const wxCache = new Map();
-      let wxRefresh = null;
-      const wxDate = () => new Date(Date.now()+28800000).toISOString().slice(0,10);
-      function wxTime(value) {
-        const t = typeof value==='number' ? value : Date.parse(value);
-        return Number.isFinite(t) ? new Date(t+28800000).toISOString().slice(5,16).replace('T',' ') : '时间待核';
-      }
-      function wxDetail(p, offset) {
-        const q=p.daily, a=p.amap, n=p.now, m=p.amapNow;
-        const lines=[];
-        if (n) lines.push('和风实况 ' + n.text+' '+n.temp+'℃ · '+wxTime(n.at));
-        const compare=[];
-        if (m) compare.push('高德实况 '+(m.city || '所在区县')+' '+m.text+' '+m.temp+'℃ · '+m.at.slice(5,16));
-        if (q) lines.push('和风预报 '+[q.day,q.night].filter(Boolean).join(' / ')+'　'+q.min+' 至 '+q.max+'℃ · 查询于 '+wxTime(q.at));
-        if (a) compare.push('高德 '+(a.city || '所在区县')+' 白天'+a.day+' '+a.daytime+'℃，夜间'+(a.night || '')+' '+a.nighttime+'℃ · '+a.reported.slice(5,16));
-        if (p.rain) {
-          const summary=p.rain.text.replace(/^(\d{1,3})分钟后/,(_,minutes)=>
-            '预计 '+wxTime(Date.parse(p.rain.at)+Number(minutes)*60000).slice(-5)+' ');
-          lines.push('短时预报 '+summary+' · '+wxTime(p.rain.at)+' 发布');
-        }
-        const note=(q && a && q.day!==a.day) || (n && m && n.text!==m.text) ?
-          '<p class="wx-caution">点位与区县天气有差异，户外安排请结合预警和现场情况。</p>' : '';
-        let alert='';
-        if (offset<=1) {
-          const when=' · '+wxTime(p.alertAt);
-          const alertAge=Date.now()-Date.parse(p.alertAt);
-          if (!Array.isArray(p.alerts) || !(alertAge>=-120000 && alertAge<600000)) {
-            alert='<p class="wx-caution">当前预警未核实，请查看官方发布。</p>';
-          } else if (!p.alerts.length) {
-            alert='<p>本次未返回有效预警'+when+'，不代表没有风险。</p>';
-          } else {
-            alert=p.alerts.map(w=>{
-              if (w.expireTime && Date.parse(w.expireTime)<=Date.now())
-                return '<p class="wx-caution">上次预警已到期，请重新核对。</p>';
-              const start=w.effectiveTime || w.issuedTime;
-              const upcoming=Date.parse(start)>Date.now() ? '将于 '+wxTime(start)+' 生效 · ' : '';
-              return '<details class="wx-alert"><summary>'+upcoming+esc(w.headline)+'</summary>'+
-                '<p>'+esc(w.senderName)+' · 发布 '+wxTime(w.issuedTime)+
-                (w.expireTime?' · 截至 '+wxTime(w.expireTime):'')+'</p>'+
-                (w.description?'<p>'+esc(w.description)+'</p>':'')+
-                (w.instruction?'<p>'+esc(w.instruction)+'</p>':'')+'</details>';
-            }).join('')+'<small>当前预警查询'+when+(offset===1?'，不代表明天的预警状态。':'')+'</small>';
-          }
-          if (p.alertsIncomplete) alert+='<p class="wx-caution">预警信息不完整，请另查气象台发布。</p>';
-        } else alert='<p>临行前一天再查逐小时天气和有效预警。</p>';
-        const hours=(p.hourly || []).filter(h=>Date.parse(h.time)>Date.now());
-        const detail=hours.length ? '<details><summary>逐小时预报 · '+hours.length+' 个时次</summary>'+
-          hours.map(h=>'<p>'+esc(h.time.slice(11,16))+'　'+esc(h.text || '')+' '+esc(h.temp??'—')+'℃'+
-            (h.rain!=null?'　降水 '+esc(h.rain)+'%':'')+(h.wind!=null?'　风力 '+esc(h.wind)+' 级':'')+'</p>').join('')+'</details>' : '';
-        return '<div class="wx-place"><strong>'+esc(p.label)+'</strong>'+alert+
-          lines.map(s=>'<p>'+esc(s)+'</p>').join('')+note+
-          (compare.length?'<details'+(!q || (offset===0 && !n)?' open':'')+'><summary>高德区县对照</summary>'+
-            compare.map(s=>'<p>'+esc(s)+'</p>').join('')+'</details>':'')+detail+
-          (p.missing?.length?'<small>待核实 · '+esc(p.missing.join('、'))+'</small>':'')+'</div>';
-      }
       /* WEATHER_WEB */
-      function mountWeather(d) {
-        const box=document.getElementById('wx-live');
-        wxRefresh=null;
-        if (!box) {
-          if (typeof hostedWeather === 'function') wxRefresh=hostedWeather(d);
-          return;
-        }
-        const body=box.querySelector('.wx-body'), btn=box.querySelector('button'), stamp=box.querySelector('.wx-stamp');
-        const endpoint=D.weather_endpoint;
-        const url=endpoint+'/'+d.day+'/'+d.date;
-        let busy=false, last=0, lastDate='';
-        async function refresh(force=false) {
-          if (busy || !box.isConnected || document.hidden) return;
-          const today=wxDate(), offset=(Date.parse(d.date)-Date.parse(today))/86400000;
-          if (!(offset>=0 && offset<10)) {
-            btn.hidden=true; body.textContent=''; stamp.textContent=offset<0?'已过行程日期 · 仅看原计划':'尚未进入 10 天预报范围';return;
-          }
-          btn.hidden=false;
-          if (!force && lastDate===today && Date.now()-last<295000) return;
-          busy=true; btn.disabled=true; stamp.textContent='正在核对…';
-          try {
-            let data=wxCache.get(url);
-            if (force || !data || data.today!==today || Date.now()-Date.parse(data.checkedAt)>=295000) {
-              const controller=new AbortController();
-              const timeout=setTimeout(()=>controller.abort(),35000);
-              try {
-                const r=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
-                if(!r.ok) throw Error();
-                data=await r.json();
-              } finally {clearTimeout(timeout)}
-            }
-            if (!box.isConnected) return;
-            if (!d.weather_id || data.weather_id!==d.weather_id) {
-              wxCache.delete(url);
-              last=Date.now(); lastDate=today;
-              body.textContent='天气清单与本日行程不匹配，请查看官方预警。';
-              stamp.textContent='未更新';
-              return;
-            }
-            const age=Date.now()-Date.parse(data.checkedAt);
-            if (data.day!==d.day || data.date!==d.date || data.today!==wxDate() || data.state!=='available' ||
-                !(age>=-120000 && age<600000) || !data.points?.length) throw Error();
-            const attr=[...new Set(data.points.flatMap(p=>p.attribution || []))].filter(s=>s!=='https://developer.qweather.com/attribution.html');
-            body.innerHTML=data.points.map(p=>wxDetail(p,offset)).join('')+
-              '<small><a target="_blank" rel="noopener noreferrer" href="https://developer.qweather.com/attribution.html">和风天气及数据来源</a> · 高德地图'+
-              (attr.length?' · '+esc(attr.join(' · ')):'')+'</small>';
-            stamp.textContent='北京时间 '+wxTime(data.checkedAt)+(data.points.some(p=>p.missing?.length)?' · 部分缺失':'');
-            wxCache.set(url,data);
-            last=Date.parse(data.checkedAt); lastDate=today;
-          } catch {
-            if (!box.isConnected) return;
-            wxCache.delete(url); last=Date.now(); lastDate=today;
-            body.textContent='更新失败，预警状态未知。行程中的天气仅为制作时记录。';
-            stamp.textContent='未更新';
-          } finally {busy=false;btn.disabled=false}
-        }
-        btn.onclick=()=>refresh(true);
-        wxRefresh=refresh;
-        refresh();
-      }
-      document.addEventListener('visibilitychange',()=>{if(!document.hidden) wxRefresh?.()});
-      window.addEventListener('online',()=>wxRefresh?.(true));
-      if (D?.weather_endpoint || typeof hostedWeather==='function') setInterval(()=>wxRefresh?.(),30000);
+      /* WEATHER_UI */
 
       function renderDayPanel(dayIdx) {
         const d = D.days[dayIdx - 1];
@@ -2937,16 +2792,12 @@
               <h3><span class="guide-date">Day ${esc(d.day)} · ${esc(d.date)}${d.weekday ? ' (' + esc(d.weekday) + ')' : ''}</span>${esc(d.region)}</h3>
               <div class="day-header-actions">
                 ${dayRouteBtn}
-                <span class="weather">${d.weather ? '计划 · ' : ''}${esc(d.weather_emoji || '')} ${esc(d.weather || '')}</span>
+                ${d.weather ? `<span class="weather">计划 · ${esc(d.weather_emoji || '')} ${esc(d.weather)}</span>` : ''}
               </div>
             </header>
             <p class="theme">${esc(d.theme || '')}</p>
             ${document.getElementById('context-' + d.day + variantSuffix(d))?.innerHTML || ''}
-            ${D.weather_endpoint ? `<section id="wx-live" class="wx" aria-label="行程天气">
-              <div class="wx-top"><b>行程天气</b><span class="wx-stamp" role="status"></span><button type="button">刷新</button></div>
-              <div class="wx-body"></div>
-              <a href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">中央气象台 · 预警查询 ↗</a></section>` :
-              (d.weather || D.weather_plan ? '<a class="wx-static" href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">天气为计划记录 · 查看中央气象台预警 ↗</a>' : '')}
+            ${d.weather || D.weather_plan ? '<a class="wx-static" href="https://www.nmc.cn/publish/alarm.html" target="_blank" rel="noopener noreferrer">中央气象台预警 ↗</a>' : ''}
             ${document.getElementById('guide-' + d.day + variantSuffix(d))?.innerHTML || ''}
             <ol class="timeline">${morningLegHtml}${finalPoiItems}</ol>
             ${wsTag}

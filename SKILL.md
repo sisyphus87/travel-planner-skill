@@ -25,7 +25,7 @@ description: 默认用于中国大陆行程编排、初版路书与行前准备�
 | 户外徒步、爬山、登山或穿越 | [徒步路线图与两步路](references/hiking.md) | 每条徒步线在当天起点配图，跟随分组和方案切换，离线可看。有匹配的两步路实走记录就附推荐原链 |
 | 查景点、路线、接驳 | [查证分工](planning-guide.md#research) · [高德路线](references/amap-mcp-usage.md) | 回答本次可行性、用时或选择。区分官方规则和体验 |
 | 找当地美食、选餐厅、临时换店 | [本地美食与每日用餐](references/meal-recommendations.md) | 分清全城探索和当餐选择。保留已定餐次，只按用户决定改路线与费用 |
-| 查天气、临行复核、现场求助 | [天气与预警](references/weather.md) · [时效与安全](references/recheck-and-safety.md) | 先解决当下问题，给可执行的备选和复核时间 |
+| 查天气、临行复核、现场求助 | [天气与预警](references/weather.md) · [时效与安全](references/recheck-and-safety.md) | 托管路书用站点天气或代理，访客免配置，刷新遇恶劣天气或明显降温时弹窗。临场给可执行的备选和复核时间 |
 | 改日期、换站、撤销安排 | [修改范围](references/multi-turn-protocol.md) · [依赖复核](references/plan-checks.md) | 从最新底稿改起。只重查受影响的事实，要求更新成品时再定稿 |
 | 定稿、重新生成 | [交付条件](planning-guide.md#delivery) · [生成与验收](references/user-playbook.md) | 主交付路书和行前准备两个托管入口，另附两份离线备用文件，简述变更、待核项与同步结果。按需导出 Markdown |
 | 只改外观 | [本次设计](references/visual-design.md) · [旧稿另存](references/user-playbook.md#本次资料) | 保留原件、组件和主要交互，目检新版。无需重排或查价，验收后同步新版 |
