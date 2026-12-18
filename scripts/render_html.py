@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from check_plan import guard, public_only, page_data
 from render_checklist import digest, render_checklist, trip_key, all_days, variant_suffix
 from trip_bundle import asset, js_data, schema
-from render_guides import comparison_link, day_context, day_sources, guide_slots, slot_html
+from render_guides import comparison_link, day_context, guide_slots, slot_html
 from render_offline import flat_body
 from hiking import hike_html
 from food_guide import food_html
@@ -102,9 +102,9 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=
     for day in all_days(trip):
         i = day["day"]
         suffix = variant_suffix(day)
-        for key, content in (("context", day_context(day)), ("sources", day_sources(day))):
-            if content:
-                components += f'<template id="{key}-{i}{suffix}">{content}</template>'
+        context = day_context(day)
+        if context:
+            components += f'<template id="context-{i}{suffix}">{context}</template>'
         for poi in day.get("pois", []):
             if poi.get("hike"):
                 slot = f'd{i}-p{int(poi["idx"])}'

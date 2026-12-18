@@ -38,7 +38,7 @@ function inspect({days, retired, staticPage}) {
   if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('手机页面横向溢出')
   if (all('.drawer-toggle,header.hero .summary').some(visible)) errors.push('浮球或封面摘要仍可见')
   if (staticPage && document.querySelector('script,details,input[type=checkbox]')) errors.push('展开版含脚本或折叠组件')
-  if (document.querySelector('a[href*="offline_flat.html"],a[href$=".offline.html"],.zx-xhs'))
+  if (document.querySelector('a[href*="offline_flat.html"],a[href$=".offline.html"],.zx-xhs,.day-references,template[id^="sources-"]'))
     errors.push('仍有展开版入口或日末攻略模块')
   if (staticPage && (document.querySelector('a:not([href^="#"]),iframe,form,button') ||
       all('a').some(a => !document.getElementById(a.hash.slice(1))))) errors.push('离线版含外链、在线组件或无效跳转')

@@ -17,6 +17,7 @@ from publish_pages import reading_codes
 trip=json.loads(Path('examples/chengdu-2026-09-18.json').read_text())
 trip['comparison_url']='../20260918-compare/index.html'
 d=trip['days'][1]
+d['references']=[dict(title='旧稿公告',url='https://example.org/old-notice')]
 d['pois'][2].update(visit_tip='在湖边休息。',reading=dict(note_id='abc123abc123abc123abc123',
   label='看湖选座', title='公园散步 & 喝茶',date='2026-05-12',reason='留意临水的座位。'))
 d['pois'][0]['site_only']=True
@@ -51,11 +52,13 @@ test('reviewed reading on mobile, desktop and script-free pages',async t=>{
       })
     })
     await page.goto(url+'#day-2')
+    assert.equal(await page.locator('.day-references,template[id^="sources-"],a[href="https://example.org/old-notice"]').count(),0)
     if(device==='noscript'){
       assert.equal(await page.locator('.card.day:visible').count(),3)
       assert.match(await page.locator('#day-2 .book-tip').textContent(),/公园散步 & 喝茶/)
       assert.equal(await page.locator('.comparison-back:visible').getAttribute('href'),'../20260918-compare/index.html')
     }else{
+      assert.deepEqual(await page.locator('.day-switch a').evaluateAll(links=>links.map(a=>a.hash)),['#day-1','#day-3'])
       const entry=page.locator('#day-panel [data-reading]')
       assert.equal(await entry.count(),1)
       assert.equal(await entry.locator('.x-count').count(),0)

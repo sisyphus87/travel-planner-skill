@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from datetime import date
 from html import escape
-from urllib.parse import urlsplit
 import re
 
 
@@ -142,24 +141,3 @@ def day_context(day):
     if isinstance(priority, str) and priority.strip():
         line += f'<p class="day-priority">{escape(priority)}</p>'
     return line
-
-
-def day_sources(day):
-    """Optional public notices only. Reading cards have their own verified IDs."""
-    links = []
-    for entry in day.get("references") or []:
-        if not isinstance(entry, dict) or not entry.get("title") or not entry.get("url"):
-            continue
-        url = entry["url"]
-        if not isinstance(url, str) or not url.startswith("https://"):
-            continue
-        u = urlsplit(url)
-        if (u.scheme != "https" or not u.hostname or u.username is not None or
-                re.search(r"[\\<>\s]", url) or
-                re.search(r"(^|[.])(xiaohongshu|xhslink)[.]com[.]?$", u.hostname)):
-            continue
-        label = " · ".join(str(entry[k]) for k in ("site", "title", "date") if entry.get(k))
-        links.append(f'<a target="_blank" rel="noopener noreferrer" href="{escape(url)}">{escape(label)} ↗</a>')
-    if not links:
-        return ""
-    return '<nav class="day-references" aria-label="当日参考资料">' + "".join(links) + '</nav>'

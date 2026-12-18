@@ -319,8 +319,6 @@ body>main .note { color:#394d46; }
 .day-priority{font-size:18px;color:var(--ink)}
 .time-row .stop-time{margin-right:auto}
 .next-leg-route small{display:block;font-size:15px;font-weight:450;line-height:1.6}
-.day-references{display:grid;gap:8px;margin-top:16px}
-.day-references a{color:var(--accent);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
 .day-switch{display:flex;gap:12px;margin-top:18px}
 .day-switch a{padding:10px 14px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-weight:600}
 .day-switch a[rel="next"]{margin-left:auto}

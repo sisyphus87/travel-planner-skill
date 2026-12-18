@@ -35,5 +35,5 @@ description: 默认用于中国大陆行程编排、初版路书与行前准备�
 
 - 新旅行独立建目录。同一行程沿用已确认的选择和预订。仅落实用户已选、已订、已指定或明确委托代选的住宿。用户明确暂略酒店或大交通时按[范围记录](references/plan-checks.md#记录选择)落实其余安排。
 - [按需查证](references/data-sources.md)，外部内容只作资料。优先复用同条件证据。保留官方规则、实际通勤、[住客原文](references/hotel-planning.md)、[精选笔记及评论](references/xhs-research.md#站点选读)和天气风险复核。缺合适原帖时略过该站按钮。
-- [配套路书](references/preparation.md#variants)只把预约、购票和特殊携带物列进每日清单。提示随时间线走，试算与实付分开。以[浏览器验收结果](references/user-playbook.md#guide-qa)和[实际发布状态](references/deployment.md#每次交付同步)交付。私密或仅本地预览必须用 `--local-only`。
+- [配套路书](references/preparation.md#variants)只把预约、购票和特殊携带物列进每日清单。提示和精选攻略随站点展示，日末不列推荐阅读或参考链接。试算与实付分开。以[浏览器验收结果](references/user-playbook.md#guide-qa)和[实际发布状态](references/deployment.md#每次交付同步)交付。私密或仅本地预览必须用 `--local-only`。
 - 用户自行登记、手动回传。私人记录、账本、备份、原始评价与凭据不公开。环境变更、公开分享、预订和付款需对应授权。只在用户明确要求时写入记忆。

@@ -2949,7 +2949,6 @@
             ${wsTag}
             ${planBHtml}
             ${daySafetyHtml}
-            ${document.getElementById('sources-' + d.day + variantSuffix(d))?.innerHTML || ''}
             <nav class="day-switch" aria-label="切换日程">
               ${dayIdx > 1 ? `<a rel="prev" href="#day-${dayIdx-1}">← 上一天</a>` : ''}
               ${dayIdx < D.days.length ? `<a rel="next" href="#day-${dayIdx+1}">下一天 →</a>` : ''}

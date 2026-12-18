@@ -69,7 +69,7 @@ def page_data(trip):
     if "days" in data:
         data["days"] = []
         def clean(day):
-            public = {k: v for k, v in day.items() if k not in {"weather_points", "weather_id", "variants"}}
+            public = {k: v for k, v in day.items() if k not in {"weather_points", "weather_id", "references", "variants"}}
             if trip.get("weather_endpoint"):
                 public["weather_id"] = weather_id(day)
             if "variants" in day:

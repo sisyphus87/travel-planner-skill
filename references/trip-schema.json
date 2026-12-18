@@ -311,7 +311,7 @@
         "effort": {"type": "string"},
         "finish": {"type": "string"},
         "priority": {"type": "string"},
-        "references": {"type": "array", "items": {
+        "references": {"type": "array", "deprecated": true, "description": "兼容旧稿，生成路书时省略。", "items": {
           "type": "object", "required": ["title", "url"],
           "properties": {
             "title": {"type": "string", "minLength": 1},

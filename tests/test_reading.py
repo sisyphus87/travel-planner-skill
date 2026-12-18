@@ -87,17 +87,23 @@ class ReadingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guide_slots(self.day)
 
-    def test_migration_sources_and_meal_anchor(self):
+    def test_legacy_day_references_omitted_without_losing_stop_reading_or_meal_anchor(self):
         self.day["references"] = [
             dict(title="开放时间", url="https://example.org/hours"),
             dict(title="无效链接", url="javascript:alert(1)"),
-            dict(title="搜索", url="https://www.xiaohongshu.com/search_result")]
+            dict(title="搜索", url="https://www.xiaohongshu.com/search_result?keyword=legacy-day-only")]
         self.day["meals"]["lunch"]["main"]["anchor_idx"] = 3
-        _, page, flat = render(self.trip)
-        self.assertIn('href="https://example.org/hours"', page)
-        self.assertNotIn('href="javascript:', page)
-        self.assertNotIn('href="https://www.xiaohongshu.com/search_result"',page)
-        self.assertNotIn("https://example.org/hours",flat)
+        original = deepcopy(self.trip)
+        md, page, flat = render(self.trip)
+        self.assertEqual(self.trip, original)
+        for doc in (md, page, flat):
+            for entry in self.day["references"]:
+                self.assertNotIn(entry["url"], doc)
+        for marker in ('id="sources-', 'day-references', '当日参考资料'):
+            self.assertNotIn(marker, page)
+        self.assertIn(self.note["note_id"], page)
+        self.assertIn('id="guide-d2-p3"', page)
+        check_pair(page, flat)
         self.assertIn(self.day["meals"]["lunch"]["main"]["name"],
                       flat.split('id="day-2"')[1].split('class="tl"')[3])
         self.poi["xhs_query"] = "旅游攻略"

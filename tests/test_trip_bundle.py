@@ -59,6 +59,7 @@ class Bundle(unittest.TestCase):
 
     def test_complete_initial_private_plan_excluded_and_all_variants_visible_offline(self):
         branch = self.trip["days"][1]["variants"][0]
+        branch["references"] = [{"title":"旧版日末参考","url":"https://example.org/old-branch"}]
         branch["weather_points"] = [{"label":"查询专用点","center":branch["center"]}]
         self.prep["groups"][0]["title"] = 'window.prepData= {{CITY}} </script> <img onerror="example">'
         self.prep["events"][0]["detail"] = "window.prepData="
@@ -71,7 +72,7 @@ class Bundle(unittest.TestCase):
         public = pages.check_pair(page,flat)
         pages.check_preparation(public,page,(companion,plain))
         for text in (page,flat,companion,plain):
-            for term in ("仅工作文件可见的评价","查询专用点","<img onerror="):
+            for term in ("仅工作文件可见的评价","查询专用点","<img onerror=","旧版日末参考","https://example.org/old-branch"):
                 self.assertNotIn(term,text)
         for text in (flat,plain):
             self.assertNotRegex(text,r"<(?:script|iframe|input|button|details|form)\b|href=.https?://")

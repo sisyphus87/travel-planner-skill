@@ -16,7 +16,7 @@
 - [内部选择记录](plan-checks.md)记录实际决定和待决项。准备页只用已筛选的脱敏选项。原始候选、取票码、签名参数、凭据、私人联系方式和完整订单都不得进入旅客数据。交互页嵌入公开行程字段，历史删除记录仅在本机底稿保留。同步更新 `retired_names` 排查已撤销项目。
 - 按[配套流程](preparation.md)同步维护 `edition`、`revision` 和准备数据。日清单只用 `days[].reservations` 和 `carry`，可加 `reservation_groups` 联动实际预订。景点、发车到站、用餐、集合和一般复核只在时间线或准备日历中出现。空日不生成清单。旧稿的自由文字 `checklist` 须人工按用途迁移。
 - 按[站点选读](xhs-research.md#站点选读)将 `visit_tip` 和可选 `reading` 放在对应的 `days[].pois[]`。每站至多一篇，看过原帖和评论再选，没有合适的就不加按钮。当天的入园、排队、接驳、用时和避坑提醒穿插在相关时间线上，避免日末再列“游览提示”或“票务与接待”。需要预订的事项写入准备日历，证件按当天实际要求列入随身项。
-- 可用每日的 `group_label`、`effort`、`finish`、`priority` 简要说明同行范围、步行负担、收尾地点和当天取舍，不写私人身份。`references` 可列已核实的公开公告标题、HTTPS 链接、来源和日期。现场内部路段用 `transports[].on_site` 标明，保留提示和时间，不给出公路导航。餐卡优先使用已核的 `main.poi_idx`，没有独立餐厅节点时可用 `main.anchor_idx` 标记顺路用餐的那一站。没有绑定时再按时间窗匹配。
+- 可用每日的 `group_label`、`effort`、`finish`、`priority` 简要说明同行范围、步行负担、收尾地点和当天取舍，不写私人身份。日末不设推荐阅读或参考链接清单。查证资料保留在工作底稿，影响当天行动的结论写在对应站点。旧稿的 `days[].references` 及备选方案同名字段不导出。现场内部路段用 `transports[].on_site` 标明，保留提示和时间，不给出公路导航。餐卡优先使用已核的 `main.poi_idx`，没有独立餐厅节点时可用 `main.anchor_idx` 标记顺路用餐的那一站。没有绑定时再按时间窗匹配。
 - [多路线对照](comparison.md)先独立生成各份攻略，再做日期对照。需要返回入口时，在每条行程填写 `comparison_url`，如 `../20270403-compare/index.html`。只用本站相对目录或 index.html，最多向上一级，禁用查询和片段。对照页用 `#day-N` 定位到各条路线同一日期的实际日序。
 - 根据[本次实际路线](visual-design.md)确定两版共用的设计。未提供设计时用文字封面。只给旧页面换肤时另存，运行 `python3 scripts/style_guide.py 原稿.html --design trip.design.json -o 新版.html`，保留该页已有组件，毋须重新规划或查价。有底稿时优先更新设计文件并统一构建。只保留旧 HTML 时须同时处理两版，按[旧稿发布](deployment.md#旧稿与手工验收)执行。旧项目只在 HTML 中存的清单与笔记，重建前应逐项核对并迁移至本次数据。
 
