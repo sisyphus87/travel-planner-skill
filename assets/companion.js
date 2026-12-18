@@ -23,7 +23,7 @@ window.TravelBook = (function (model) {
   const assert = (ok,msg) => { if(!ok) throw Error(msg || '文件格式不完整，请重新导出'); };
   const sameKeys = (o,list) => object(o) && Object.keys(o).every(k=>list.includes(k));
   const verify = s => {
-    assert(sameKeys(s,[...Object.keys(initial()),'retiredBookings']) && s.format==='travel-book/1','请使用“设备备份”文件');
+    assert(sameKeys(s,[...Object.keys(initial()),'retiredBookings','estimates']) && s.format==='travel-book/1','请使用“设备备份”文件');
     assert(s.trip_id===model.trip_id,'这是另一趟行程的备份');
     assert(s.revision===model.revision,'备份版本与网页不同，请先核对变更');
     if(s.retiredBookings!==undefined){
@@ -51,6 +51,18 @@ window.TravelBook = (function (model) {
       assert(r.status!=='booked' || g.category!=='玩法');
       assert(!['pending','skip'].includes(r.status) || !r.choice);
       assert(!model.branch_ids.includes(k) || r.status!=='skip');
+    }
+    if(s.estimates!==undefined){
+      assert(Array.isArray(s.estimates));
+      const seen=new Set();
+      for(const x of s.estimates){
+        assert(sameKeys(x,['group','option','base','fee','count']) && validChoice(group(x.group),x.option) &&
+          (x.base===null || Number.isSafeInteger(x.base) && x.base>=0) &&
+          Number.isSafeInteger(x.fee) && x.fee>=0 && Number.isInteger(x.count) && x.count>=1 && x.count<=999 &&
+          (x.base??0)+x.fee*x.count<=999999999,'预估金额格式不正确');
+        const key=JSON.stringify([x.group,x.option]);
+        assert(!seen.has(key),'重复的预估金额');seen.add(key);
+      }
     }
     assert(Array.isArray(s.ledger) && s.ledger.length<=10000);
     const used=new Set();
@@ -91,6 +103,13 @@ window.TravelBook = (function (model) {
         }
         delete s.records[id];
       }
+    }
+    if(Array.isArray(s.estimates)){
+      s.estimates=s.estimates.filter(x=>{
+        assert(object(x));
+        if(validChoice(group(x.group),x.option))return true;
+        changes.push('失效选项的预估价');return false;
+      });
     }
     for(const a of s.ledger){
       assert(object(a));
@@ -201,6 +220,7 @@ window.TravelBook = (function (model) {
     update(s=>{
       s.ledger=state.ledger;
       s.records=Object.fromEntries(Object.entries(state.records).filter(([,r])=>r.status==='booked'));
+      if(state.estimates)s.estimates=state.estimates.filter(x=>s.records[x.group]?.choice===x.option);
       if(state.retiredBookings)s.retiredBookings=state.retiredBookings;
     },'external','reset');
   }

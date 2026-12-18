@@ -31,6 +31,24 @@ body.tp-prep,body:has(.prep-flat){background:#f3f5f1;margin:0;color:var(--ink);f
 #prep .option small{line-height:1.5}
 #prep .order{display:grid;grid-template-columns:minmax(160px,.42fr) minmax(0,1fr);gap:12px;align-items:start;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
 #prep .order textarea{min-height:48px}
+#prep .paid-total{display:block;color:var(--accent);font-weight:620}
+#prep .pricing{background:#f1f7f4;border-radius:14px;margin:12px 0;font-variant-numeric:tabular-nums}
+#prep .pricing summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;cursor:pointer;padding:12px 14px;font-size:15px}
+#prep .pricing summary::-webkit-details-marker{display:none}
+#prep .pricing summary small{flex-basis:100%}
+#prep .pricing .cost-source,#prep .pricing[open] .cost-saved{display:none}
+#prep .pricing[open] .cost-source{display:inline;order:-1}
+#prep .edit-cost{margin-left:auto;font-weight:650;color:var(--accent)}
+#prep .edit-cost::after{content:" ﹀";font-size:12px}
+#prep .pricing[open] .edit-cost::after{content:" ︿"}
+#prep .pricing form{padding:0 14px 14px;display:grid;gap:10px}
+#prep .cost-fields{display:grid;grid-template-columns:1fr 1fr .6fr;gap:10px}
+#prep .pricing output{font-weight:650;color:var(--accent);font-size:15px}
+#prep .pricing output:empty{display:none}
+@media(max-width:550px){
+ #prep .cost-fields{grid-template-columns:1.6fr 1fr}
+ #prep .cost-fields label:first-child{grid-column:1/-1}
+}
 #prep .cal-entry{display:grid;grid-template-columns:132px 1fr;gap:15px;align-items:start}
 #prep .cal-entry .when{display:grid;justify-items:start;gap:6px;color:var(--accent)}
 #prep .cal-entry .when b{font-size:22px;line-height:1.3}

@@ -25,6 +25,83 @@
   let view=sections.includes(decodeHash())?decodeHash():'日历',type='全部',pendingOnly=false,allRoutes=false;
   function decodeHash(){try{return decodeURIComponent(location.hash.slice(1));}catch{return '';}}
   const price=o=>o.low==null?'':money(o.low)+(o.high!=null && o.high!==o.low?'–'+money(o.high):'');
+  const matches=(g,x)=>x.group===g.id && x.option===record(g.id).choice;
+  const adjustment=g=>B.state.estimates?.find(x=>matches(g,x));
+  function estimate(g,x=adjustment(g)){
+    const o=option(g);
+    if(!x)return o;
+    const low=x.base??o.low,high=x.base??o.high??low,extra=x.fee*x.count;
+    return low==null?{}:{low:low+extra,high:high+extra};
+  }
+  const payments=g=>B.state.ledger.filter(a=>matches(g,a));
+  const net=rows=>rows.reduce((n,a)=>n+a.amount,0);
+  const editable=rows=>!rows.length || rows.length===1 && rows[0].amount>0;
+  function comparison(q,paid){
+    if(q.low==null||paid==null)return '';
+    const high=q.high??q.low;
+    if(paid<q.low)return '比预估少 '+money(q.low-paid);
+    if(paid>high)return '比预估多 '+money(paid-high);
+    return high===q.low?'与预估一致':'在预估范围内';
+  }
+  function costEditor(g){
+    const x=adjustment(g),q=estimate(g),o=option(g),rows=payments(g);
+    const paid=rows.length?net(rows):null,delta=comparison(q,paid);
+    const amount=(key,label,value,placeholder)=>'<label>'+label+'<input name="'+key+'" inputmode="decimal" autocomplete="off" value="'+
+      (value==null?'':value/100)+'" placeholder="'+placeholder+'"></label>';
+    return '<details class="pricing"><summary><span class="cost-saved">预估 <b>'+(price(q)||'待填写')+'</b>　实付 <b>'+
+      (paid==null?'未记':money(paid))+'</b></span><span class="edit-cost">修改价格</span>'+
+      (delta?'<small class="cost-saved">'+delta+'</small>':'')+
+      '<span class="cost-source">'+e(tag(o.id))+' · 原报价 <b>'+(price(o)||'暂无')+'</b></span></summary>'+
+      '<form data-price="'+e(g.id)+'"><div class="cost-fields">'+
+      amount('base','基础总价（元）',x?.base,price(o)||'全组总价')+
+      amount('fee','每人附加费（元）',x?.fee||null,'如机建燃油')+
+      '<label>人数<input name="count" inputmode="numeric" value="'+(x?.fee?x.count:'')+'" placeholder="人数"></label></div>'+
+      '<small>基础总价留空沿用原报价。直接填含费总价时，附加费留空。</small>'+
+      (editable(rows)?amount('paid','实付总额（元，含全部费用）',paid,'未付款可留空'):
+        '<p>已关联 '+rows.length+' 笔，净实付 '+money(paid)+'。分笔或退款请在账本逐笔修改。</p>')+
+      '<output aria-live="polite">'+['预估 '+(price(q)||'待填写'),delta].filter(Boolean).join(' · ')+'</output>'+
+      '<div class="actions"><button class="filled" type="submit">保存金额</button>'+
+      '<button type="reset">取消</button></div><small>仅实付计入账本。保存不改变预订状态。</small></form></details>';
+  }
+  function readCost(form,g){
+    const f=form.elements,rows=payments(g);
+    const read=field=>field.value.trim()?B.parseMoney(field.value):null;
+    const base=read(f.base),fee=read(f.fee)??0,count=fee?Number(f.count.value):1;
+    if(!Number.isFinite(base??0)||!Number.isFinite(fee))return {error:'金额请填非负数，最多两位小数。'};
+    if(fee&&!(/^[1-9]\d{0,2}$/.test(f.count.value)))return {error:'请填写附加费对应的人数（1–999）。'};
+    const x={group:g.id,option:record(g.id).choice,base,fee,count},q=estimate(g,x);
+    if(fee&&q.low==null)return {error:'请先填写基础总价。'};
+    if(q.high>999999999)return {error:'预估总额超出可记范围。'};
+    const paid=f.paid?read(f.paid):net(rows);
+    if(f.paid && paid==null && rows.length)return {error:'清除已记实付请到账本删除该笔。'};
+    if(f.paid && paid!=null && !(paid>0))return {error:'实付请填正数，最多两位小数。'};
+    return {x,paid,rows,preview:['预估 '+(price(q)||'待填写'),comparison(q,paid)].filter(Boolean).join(' · ')};
+  }
+  root.addEventListener('submit',ev=>{
+    const form=ev.target;
+    if(!form.dataset.price)return;
+    ev.preventDefault();
+    const g=group(form.dataset.price),{x,rows,paid,error}=readCost(form,g);
+    if(error){form.querySelector('output').value=error;return;}
+    const title=g.title.slice(0,90),date=today();
+    if(!rows.length && paid!=null && B.state.ledger.some(a=>a.date===date && a.title===title && a.amount===paid) &&
+       !confirm('账本已有同日、同名、同金额的记录，仍要再记一笔？'))return;
+    if(B.update(s=>{
+      const all=(s.estimates||[]).filter(a=>!matches(g,a));
+      if(x.base!=null||x.fee)all.push(x);
+      if(all.length)s.estimates=all;else delete s.estimates;
+      if(!editable(rows)||paid==null)return;
+      if(rows.length)s.ledger.find(a=>a.id===rows[0].id).amount=paid;
+      else s.ledger.push({id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12),
+        title,date,category:g.category==='预约'?'门票':g.category,payer:'',amount:paid,group:g.id,option:x.option});
+    },'ledger'))byId('group-'+g.id).querySelector('.pricing summary').focus({preventScroll:true});
+  });
+  root.addEventListener('reset',ev=>{
+    if(!ev.target.dataset.price)return;
+    const output=ev.target.querySelector('output');
+    output.textContent=output.defaultValue;
+    ev.target.closest('details').open=false;
+  });
   const link=o=>o.url?'<a href="'+e(o.url)+'" target="_blank" rel="noopener noreferrer">'+(o.url.startsWith('https://uri.amap.com/')?'高德定位':o.url.startsWith('https://www.2bulu.com/')?'两步路轨迹':'核对来源')+' ↗</a>':'';
   const condition=o=>Object.entries(o.when||{}).map(([g,ids])=>
     e(group(g).title)+' · '+ids.map(id=>e(group(g).options.find(o=>o.id===id).id)).join(' / ')).join('　');
@@ -47,7 +124,7 @@
     const gs=P.groups.filter(enabled);
     let lo=0,hi=0,quotes=0,booked=0,planned=0,den=0;
     for(const g of gs){
-      const o=option(g),r=record(g.id);
+      const o=estimate(g),r=record(g.id);
       if(g.category!=='玩法'){den++;if(r.status==='booked')booked++;}
       if(r.choice)planned++;
       if(o.low!=null){lo+=o.low;hi+=o.high??o.low;quotes++;}
@@ -56,22 +133,23 @@
     const first=list.find(v=>v.date>=today()) || list[0];
     const past=list.filter(v=>v.date<today()).length;
     byId('stats').innerHTML='<div><small>有报价项合计 · 试算</small><b>'+(quotes?money(lo)+(lo!==hi?'–'+money(hi):''):'待核价')+
-      '</b><small>'+quotes+' 项报价 · '+planned+'/'+gs.length+' 项已选</small></div>'+
+      '</b><small>'+quotes+' 项报价 · '+planned+'/'+gs.length+' 项已选</small>'+
+      '<small class="paid-total">当前方案净实付 '+money(gs.reduce((n,g)=>n+net(payments(g)),0))+'</small></div>'+
       '<div><small>已预订 / 可预订项</small><b>'+booked+' / '+den+'</b><small>待办提醒 '+list.length+' 项'+(past?' · 已过期 '+past+' 项':'')+'</small></div>'+
       '<div class="next" role="button" tabindex="0" data-jump="'+e(first?.id||'')+'"><small>下一项提醒 ↗</small><b>'+
       (first?dateText(first.date)+' '+e(first.time||'当天'):'暂时没有待办')+'</b> <span>'+e(first?.title||'')+'</span></div>';
     byId('cost-items').innerHTML=['交通','住宿','租车','预约','玩法'].map(cat=>{
-      const priced=gs.filter(g=>g.category===cat&&option(g).low!=null);
+      const priced=gs.filter(g=>g.category===cat&&estimate(g).low!=null);
       if(!priced.length)return '';
-      const a=priced.reduce((v,g)=>v+option(g).low,0),b=priced.reduce((v,g)=>v+(option(g).high??option(g).low),0);
+      const a=priced.reduce((v,g)=>v+estimate(g).low,0),b=priced.reduce((v,g)=>v+(estimate(g).high??estimate(g).low),0);
       return '<div class="between"><b>'+cat+'</b><strong>'+money(a)+(a===b?'':'–'+money(b))+'</strong></div>'+
       priced.map(g=>'<div class="between"><button data-group="'+e(g.id)+'">'+e(g.title)+' · '+e(routeLabel(g,chosen(g.id)))+' ↗</button><span>'+
-        price(option(g))+'</span></div>').join('');
+        price(estimate(g))+'</span></div>').join('');
     }).join('');
     byId('cost-details').hidden=!quotes;
-    const custom=gs.filter(g=>chosen(g.id)===B.custom).length;
+    const custom=gs.filter(g=>chosen(g.id)===B.custom&&estimate(g).low==null).length;
     byId('cost-note').textContent='未选项按建议组合试算，已略过项不计。'+
-      (custom?custom+' 项另订安排未计入试算。':'')+(P.cost_note||'实付另记。');
+      (custom?custom+' 项另订安排未计入试算。':'')+(P.cost_note?'原报价说明：'+P.cost_note:'实付另记。');
     root.querySelector('[data-save-message]').textContent=B.summary();
     byId('conflicts').innerHTML=P.groups.filter(conflict).map(g=>'<div class="notice">'+e(g.title)+
       ' 已登记预订，但当前方案不需要。请核对退改，原记录保留。 <button data-group="'+e(g.id)+'">查看</button></div>').join('')+
@@ -95,8 +173,7 @@
     const states=['pending','selected',...(g.category==='玩法'?[]:['booked']),...(!B.model.branch_ids.includes(g.id)?['skip']:[])];
     const selector=states.map(s=>'<option value="'+s+'"'+(r.status===s?' selected':'')+
       (['selected','booked'].includes(s)&&!r.choice?' disabled':'')+'>'+e(status(g,{status:s}))+'</option>').join('');
-    const ledger=B.state.ledger.filter(a=>a.group===g.id);
-    const total=ledger.reduce((n,a)=>n+a.amount,0);
+    const previous=B.state.ledger.some(a=>a.group===g.id && a.option!==r.choice);
     return '<article class="section" id="group-'+id+'" data-card="'+id+'"><div class="between"><span class="eyebrow">'+e(g.use_date)+
       (g.end_date?' → '+e(g.end_date):'')+'</span><span class="tag">'+e(status(g))+'</span></div>'+
       '<h3>'+e(g.title)+'</h3><p>'+e(g.detail)+'</p>'+(condition(g)?'<small>适用方案　'+condition(g)+'</small>':'')+
@@ -104,12 +181,14 @@
       reminders+'<div class="options">'+opts+'</div>'+
       (B.canAdd(g)?'<div class="more"><button data-other="'+id+'" aria-pressed="'+(r.choice===B.custom)+'">'+
         (r.choice===B.custom?'已选 · 另有安排':'选项之外另订')+'</button>'+(r.choice===B.custom?'<p class="light">'+other.detail+'</p>':'')+'</div>':'')+
+      (g.category!=='玩法' && r.choice?costEditor(g):'')+
       '<div class="order"><label>'+  (g.category==='玩法'?'选择状态':'预订状态')+
       '<select data-status="'+id+'">'+selector+'</select></label><label>实际安排与备注<textarea data-note="'+id+
       '" maxlength="1000" rows="2" placeholder="'+e(notesHint(g))+'">'+e(r.note)+'</textarea></label></div>'+
       '<div class="between more"><small>'+(g.options.some(o=>o.prep_only && o.id===r.choice)?'仅行前准备。出发前请按此选择更新路书。':g.category==='玩法'?'与路书的同日方案联动。':r.choice?'分段购买时，全部订好再标已预订。':'先选择一项，再登记预订。')+
       '</small>'+(g.category!=='玩法' && r.choice?'<a href="'+e(guide)+'?expense='+encodeURIComponent(g.id)+
-      '#ledger">'+(ledger.length?'账本共 '+money(total)+' · 查看':'去账本记实付')+' ↗</a>':'')+'</div></article>';
+      '#ledger">账本 · 分笔与退款 ↗</a>':'')+'</div>'+
+      (previous?'<small>其他选项的收支仍保留在路书账本中。</small>':'')+'</article>';
   }
   function calendar(){
     const events=allRoutes?[...P.events].sort(sort):upcoming(), list=events.filter(v=>(type==='全部'||type===v.type)&&(!pendingOnly||needs(v)));
@@ -241,6 +320,10 @@
   }
   root.addEventListener('input',ev=>{
     const t=ev.target,d=t.dataset;
+    if(t.form?.dataset.price){
+      const result=readCost(t.form,group(t.form.dataset.price));
+      t.form.querySelector('output').value=result.error||result.preview;
+    }
     if(d.note)B.update(s=>{s.records[d.note]={...record(d.note),note:t.value};},'note');
     if(d.answer)B.update(s=>{s.answers[d.answer]=t.value;},'note');
     if(t.id==='feedback')B.update(s=>{s.feedback=t.value;},'note');
