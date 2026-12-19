@@ -62,7 +62,7 @@ python scripts/render_html.py assets/template.html examples/chengdu-2026-09-18.j
 
 ## HTML 地图 Key
 
-浏览器地图使用高德 Web Key，与服务端 REST/MCP Key 可能不是同一类型。普通网页不展示配置表单。已配置站点高德的托管页使用站点服务，不读取设备 Key。仅未配置站点服务的页面需要管理本机 Key 时，把路书网址末尾的片段换成 `#map-setup`，展开行程地图，在本机高德凭据中操作。Key 只保存在该浏览器的 `localStorage`。JS 安全密钥如需填写只保存在标签页会话。不要把 Key 放入分享网址、公开文件或行程数据。
+浏览器地图使用高德 Web 端（JS API）Key，不能复用服务端 REST/MCP Key。托管路书可按[站点地图配置](deployment.md#地图-key)接入。普通网页不展示配置表单。已配置站点高德的托管页使用站点服务，不读取设备 Key。仅未配置站点服务的页面需要管理本机 Key 时，把路书网址末尾的片段换成 `#map-setup`，展开行程地图，在本机高德凭据中操作。Key 只保存在该浏览器的 `localStorage`。JS 安全密钥如需填写只保存在标签页会话。不要把 Key 放入分享网址、公开文件或行程数据。
 
 ## GitHub 发布
 

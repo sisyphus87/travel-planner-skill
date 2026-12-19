@@ -241,7 +241,7 @@ test('street map fallback and AMap numbered stops work through generated itinera
   assert.deepEqual(errors, []);
 });
 
-test('hosted map switches independently of local credentials and ignores mirrored deployments', async t => {
+test('hosted map and weather share a direct or proxied SDK and reject unsafe configurations', async t => {
   const html = execFileSync('python3', ['-B','-c',fixtures], {cwd:root,encoding:'utf8',maxBuffer:12_000_000})
     .replace('<!-- AMAP_SITE -->', '<meta name="travel-amap-site" content="https://guide.example.test/">');
   const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -251,21 +251,24 @@ test('hosted map switches independently of local credentials and ignores mirrore
   p.setDefaultTimeout(10000);
   const events = [], errors = [];
   p.on('pageerror',e=>errors.push(e.name));
-  await p.addInitScript(() => {
-    localStorage.setItem('amap_web_key','d'.repeat(32));
-    sessionStorage.setItem('travel_amap_session_js','e'.repeat(32));
-  });
+  await p.clock.setFixedTime(new Date('2026-09-18T09:00:00+08:00'));
+  const site = new URL('../',pageUrl).href, securityJsCode = 'c'.repeat(32);
+  const serviceHost = 'https://proxy.example.test/_AMapService';
+  let config = {site,key:fakeKey,securityJsCode,version:'1.4.15'}, failOnce = false;
+  const stored = () => p.evaluate(() => [localStorage.getItem('amap_web_key'),
+    sessionStorage.getItem('travel_amap_session_js')]);
   await p.route('**/*', route => {
     const r = route.request(), u = new URL(r.url());
     if (r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:html});
     if (u.pathname === '/amap-site.json') {
       events.push(u.origin);
-      return route.fulfill({json:{site:'https://guide.example.test/',key:fakeKey,
-        serviceHost:'https://proxy.example.test/_AMapService',version:'1.4.15'}});
+      return route.fulfill({json:config});
     }
     if (u.hostname === 'webapi.amap.com') {
       events.push([u.searchParams.get('key')===fakeKey,u.searchParams.get('v')]);
-      return route.fulfill({contentType:'text/javascript',body:amapFixture});
+      if (failOnce) { failOnce = false; return route.abort(); }
+      return route.fulfill({contentType:'text/javascript',
+        body:'window.securityAtLoad = window._AMapSecurityConfig;' + amapFixture});
     }
     return route.abort();
   });
@@ -273,9 +276,43 @@ test('hosted map switches independently of local credentials and ignores mirrore
   await p.locator('#map[data-provider=amap]').waitFor();
   assert.equal(await p.locator('.map-settings').count(),0);
   assert.equal(await p.locator('[data-map-switch]').innerText(),'切换到 OpenStreetMap');
-  assert.deepEqual(await p.evaluate(()=>window._AMapSecurityConfig), {serviceHost:'https://proxy.example.test/_AMapService'});
-  await p.goto('https://guide.example.test/wrong/map/');
-  await p.locator('#map .map-status').filter({hasText:/不可用/}).waitFor();
-  assert.deepEqual(events,['https://guide.example.test',[true,'1.4.15']]);
+  await p.waitForFunction(() => window.fixtureMap?.weather > 0);
+  assert.deepEqual(await p.evaluate(() => window.securityAtLoad), {securityJsCode});
+  assert.deepEqual(await stored(), [null,null]);
+  const origin = new URL(site).origin;
+  assert.deepEqual(events.splice(0), [origin,[true,'1.4.15']]);
+
+  // The weather comparison can start the SDK while the map is folded.
+  await p.locator('#map-section-toggle').click();
+  await p.evaluate(() => {
+    localStorage.setItem('amap_web_key','d'.repeat(32));
+    sessionStorage.setItem('travel_amap_session_js','e'.repeat(32));
+  });
+  config = {site,key:fakeKey,serviceHost};
+  failOnce = true;
+  await p.reload();
+  await p.waitForFunction(() => window.fixtureMap?.weather > 0);
+  assert.equal(await p.locator('#map-section-toggle').getAttribute('aria-expanded'),'false');
+  assert.deepEqual(await p.evaluate(() => window.securityAtLoad), {serviceHost});
+  await p.locator('#map-section-toggle').click();
+  await p.locator('#map[data-provider=amap]').waitFor();
+  assert.deepEqual(events.splice(0), [origin,[true,'2.0'],[true,'2.0']]);
+  assert.deepEqual(await stored(), ['d'.repeat(32),'e'.repeat(32)]);
+
+  // A bad site file never falls back to a visitor's unrelated credentials.
+  const unavailable = p.locator('#map .map-status').filter({hasText:/不可用/});
+  for (config of [{site,key:fakeKey,serviceHost:'http://bad.test/_AMapService'},
+                  {site,key:fakeKey,securityJsCode,serviceHost},{site,key:fakeKey},
+                  {site:'https://wrong.test/',key:fakeKey,serviceHost}]) {
+    await p.reload();
+    await unavailable.waitFor();
+    assert.ok(events.includes(origin));
+    assert.ok(events.splice(0).every(event => event === origin));
+  }
+  for (const mirror of [site+'wrong/map/','https://copy.example.test/map/']) {
+    await p.goto(mirror);
+    await unavailable.waitFor();
+  }
+  assert.deepEqual(events,[]);
   assert.deepEqual(errors,[]);
 });
