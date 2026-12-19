@@ -24,6 +24,7 @@ const hostedWeather=(()=>{
   }
   // Only the JS SDK's own key goes to AMap. Never forward the QWeather header.
   async function compare(mode,id) {
+    await setupAmapSite()
     const A=window.AMap?.plugin ? window.AMap : window.AMAP_KEY ?
       await loadAmapSdk().catch(()=>null) : null
     if(!A?.plugin) return null
@@ -91,7 +92,7 @@ const hostedWeather=(()=>{
       if(force && paused){paused='';config=null}
       await setup()
       if(!active())return null
-      if(!config && !window.AMAP_KEY && !window.AMap?.plugin)
+      if(!config && !amapSite && !window.AMAP_KEY && !window.AMap?.plugin)
         return {notice:enabled?'天气暂不可用':'查看气象台预报',points:[]}
       const data=await query({day:d.day,date:d.date,weather_points:[point]},{includeCurrent,force})
       return {...data,notice:paused}

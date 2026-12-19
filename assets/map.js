@@ -32,19 +32,54 @@
         });
       }
 
+      // A published route opts in only at its own HTTPS project root. A copied
+      // page must never mix site credentials with a visitor's own settings.
+      const amapSite = document.querySelector('meta[name="travel-amap-site"]')?.content;
+      let siteRequest, siteSecurity, amapVersion = '2.0';
+      async function setupAmapSite() {
+        if (!amapSite || siteSecurity || !navigator.onLine || window.top !== window.self ||
+            location.protocol !== 'https:' || amapSite !== new URL('../', location.href).href ||
+            !amapSite.startsWith(location.origin + '/')) return;
+        if (!siteRequest) {
+          siteRequest = wxFetch(amapSite + 'amap-site.json',
+            { mode: 'same-origin', referrerPolicy: 'no-referrer' }, 7500)
+            .then(({ data: c }) => {
+              if (c?.site !== amapSite || typeof c.key !== 'string' || !/^[a-f0-9]{32}$/i.test(c.key)) return;
+              // Public test mode must be explicitly provisioned outside the renderer.
+              if (typeof c.securityJsCode === 'string' && /^[a-f0-9]{32}$/i.test(c.securityJsCode) &&
+                  c.securityJsCode !== c.key && !('serviceHost' in c)) {
+                siteSecurity = { securityJsCode: c.securityJsCode };
+              } else if (!('securityJsCode' in c) && typeof c.serviceHost === 'string' &&
+                         /^https:\/\/[a-z0-9.-]+(?:\/[a-z0-9_-]+)*\/_AMapService$/i.test(c.serviceHost)) {
+                siteSecurity = { serviceHost: c.serviceHost };
+              } else return;
+              // Some networks load 2.0's markers but block the vector basemap.
+              if (c.version === '1.4.15') amapVersion = c.version;
+              window.AMAP_KEY = c.key;
+            }).catch(() => {}).finally(() => { siteRequest = null; });
+        }
+        await siteRequest;
+      }
+
       // Shared with the weather comparison, including when the map is collapsed.
       function loadAmapSdk() {
         const key = String(window.AMAP_KEY || '').trim();
         if (!key || !navigator.onLine) return Promise.reject(new Error('高德未配置或当前离线'));
         if (window.AMap?.Map) return Promise.resolve(window.AMap);
         if (!amapSdk) {
-          try {
+          if (siteSecurity) window._AMapSecurityConfig = siteSecurity;
+          else try {
             const code = sessionStorage.getItem('travel_amap_session_js');
             if (code) window._AMapSecurityConfig = { securityJsCode: code };
           } catch {}
           const url = new URL('https://webapi.amap.com/maps');
-          url.search = new URLSearchParams({ v: '2.0', key, plugin: 'AMap.Scale,AMap.ToolBar' });
-          amapSdk = loadMapAsset(url.href).then(() => {
+          url.search = new URLSearchParams({ v: amapVersion, key, plugin: 'AMap.Scale,AMap.ToolBar' });
+          const started = Date.now();
+          amapSdk = loadMapAsset(url.href, { timeout: 14000 }).catch(error => {
+            // Retry a fast transport failure once. Never duplicate a slow script.
+            if (!amapSite || !navigator.onLine || window.AMap || Date.now() - started >= 5000) throw error;
+            return loadMapAsset(url.href, { timeout: 9000 });
+          }).then(() => {
             if (!window.AMap?.Map) throw new Error('高德未返回地图组件');
             return window.AMap;
           }).catch(error => {
@@ -258,7 +293,7 @@
         if (mapCoords(D.hotel)) stops.push(mapStation(D.hotel, 0, true));
         const all = stops.filter(stop => stop.coords), nearby = nearbyMapStops(stops);
         let view, selected = null, visible = restore?.all ? all : nearby;
-        const allowSetup = location.protocol === 'file:' || location.hash === '#map-setup';
+        const allowSetup = !amapSite && (location.protocol === 'file:' || location.hash === '#map-setup');
         box.innerHTML = `<div class="map-layout">
           <div><div class="map-provider"><strong data-map-brand>行程站点</strong><div>
             <button type="button" class="map-action" data-map-switch hidden>切换到 OpenStreetMap</button>
@@ -273,6 +308,9 @@
               aria-label="${esc(`查看 ${stop.time} 第 ${stop.idx} 站 ${stop.name} 的行程`)}">${esc(stop.time)} ↓</button>`}
           </li>`).join('')}</ol></div>
           <div class="map-footer"><a data-map-go target="_blank" rel="noopener noreferrer" hidden></a>
+          <details class="map-privacy"><summary>高德服务与隐私</summary>
+            <p>地图和区县天气使用高德软件有限公司的高德地图 JavaScript API。加载时会向高德发送网络地址、浏览器信息和行程站点坐标或区县代码，用于显示底图和查询天气。路书不申请设备定位。<a href="https://lbs.amap.com/pages/privacy/" target="_blank" rel="noopener noreferrer">高德地图开放平台隐私权政策 ↗</a></p>
+          </details>
           ${allowSetup ? `<details class="map-settings"><summary>本机高德凭据</summary>
             <form class="map-key-form">
               <p>使用高德 Web 端 JS API Key，保存在当前浏览器。安全密钥如需填写，仅保存在此标签页会话。</p>
@@ -465,7 +503,7 @@
             }));
             amap.add([...marks.values()]);
             if (A.Scale) amap.addControl(new A.Scale());
-            if (A.ToolBar) amap.addControl(new A.ToolBar({ position: 'LT' }));
+            if (A.ToolBar) amap.addControl(new A.ToolBar({ position: 'LT', liteStyle: true, locate: false }));
             const resize = new ResizeObserver(layout);
             resize.observe(canvas);
             // AMap can insert and position its markers after the first fit, without a moveend.
@@ -516,7 +554,10 @@
           let receivedTiles = false;
           tiles.on('tileload', () => { receivedTiles = true; });
           tiles.on('load', () => {
-            if (!receivedTiles) listOnly('OpenStreetMap 底图暂不可用。');
+            // Leaflet still touches its map in the same tile callback.
+            if (!receivedTiles) queueMicrotask(() => {
+              if (valid() && !receivedTiles) listOnly('OpenStreetMap 底图暂不可用。');
+            });
           });
           tiles.addTo(leaflet);
           const points = new Map(all.map(stop => [stop, streetCoords(stop.coords)]));
@@ -540,7 +581,8 @@
             select(stop, center) {
               paintSelection(stop);
               for (const [pin, marker] of marks) marker.setZIndexOffset(pin === stop ? 1000 : 0);
-              if (center) leaflet.setView(points.get(stop), Math.max(15, leaflet.getZoom()), { animate: false });
+              // When switching with a selected stop, Leaflet has not fitted bounds yet.
+              if (center) leaflet.setView(points.get(stop), Math.max(15, leaflet.getZoom() ?? 15), { animate: false });
               layout();
             }
           }, 'osm');
@@ -552,6 +594,8 @@
           status.textContent = '地图加载中…';
           canvas.hidden = false;
           canvas.setAttribute('aria-busy', 'true');
+          await setupAmapSite();
+          if (!valid()) return;
           if (window.AMAP_KEY && !preferStreets) {
             try { await mountAmap(); return; }
             catch {

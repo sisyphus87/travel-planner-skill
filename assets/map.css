@@ -31,8 +31,8 @@
     .map-status { margin: 8px 0; color: var(--fg-muted); }
     .map-footer { margin-top: 10px; align-items: start; }
     .map-footer a, .map-settings summary { color: var(--accent); }
-    .map-settings[open] { width: 100%; }
-    .map-settings summary { cursor: pointer; }
+    .map-privacy[open], .map-settings[open] { width: 100%; }
+    .map-privacy summary, .map-settings summary { cursor: pointer; }
     .map-settings label { display: grid; gap: 4px; }
     .map-settings input {
       width: 100%;

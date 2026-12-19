@@ -395,6 +395,10 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
         meta = '<meta name="travel-weather-site" content="' + html.escape(cfg["site"], quote=True) + '">'
         page = page.replace("<!-- WEATHER_SITE -->", meta, 1)
         check_pair(page, flat)
+    if paths.get("amap-site.json", [None])[0] == "100644" and "<!-- AMAP_SITE -->" in page:
+        meta = '<meta name="travel-amap-site" content="' + html.escape(cfg["site"], quote=True) + '">'
+        page = page.replace("<!-- AMAP_SITE -->", meta, 1)
+        check_pair(page, flat)
     if "<!-- READING_CODES -->" in page:
         page = reading_codes(page, trip, cfg["site"] + slug + "/")
         check_pair(page, flat)

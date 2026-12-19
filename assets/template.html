@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <!-- AMAP_SITE -->
   <!-- WEATHER_SITE -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{{TRIP_NAME}} · {{DATE_RANGE}}</title>
@@ -1404,8 +1405,9 @@
                      缺省取首日区域或本次首个有效坐标
   -->
   <script>
-    // Web Key 仅保存在当前设备的 localStorage，不放进 URL、HTML 或 git。
+    // 已接入高德的托管站点独立配置。仅未接入的页面读取旧的设备设置。
     (function injectAmapKey() {
+      if (document.querySelector('meta[name="travel-amap-site"]')) return;
       if (window.AMAP_KEY) return;  // 已注入
       try {
         const lsKey = localStorage.getItem('amap_web_key');

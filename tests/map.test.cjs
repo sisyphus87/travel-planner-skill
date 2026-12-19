@@ -106,8 +106,11 @@ test('street map fallback and AMap numbered stops work through generated itinera
     window.L = {
       map(el) {
         return {el, remove() { el.replaceChildren(); }, attributionControl:{setPrefix(){}},
-          on(){}, invalidateSize(){}, fitBounds(){}, getZoom(){return 15;},
-          setView(point){ window.streetCenter=point; }};
+          on(){}, invalidateSize(){}, fitBounds(){this.zoom=13;}, getZoom(){return this.zoom;},
+          setView(point,zoom){
+            if (!Number.isFinite(zoom)) throw Error('Invalid first zoom');
+            this.zoom=zoom; window.streetZoom=zoom; window.streetCenter=point;
+          }};
       },
       tileLayer(){return {on(){},addTo(){}};},
       divIcon(options){return options;},
@@ -217,6 +220,7 @@ test('street map fallback and AMap numbered stops work through generated itinera
   assert.ok(await swap.evaluate(button => button === document.activeElement));
   assert.equal(await box.locator('[data-map-go]').getAttribute('href'), destination);
   assert.equal(await box.locator('[data-map-stop="3"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => window.streetZoom), 15);
   const [lat, lng] = await page.evaluate(() => window.streetCenter);
   assert.ok(Math.abs(lat - 31.65) < .02 && Math.abs(lng - 105.05) < .02 && lng !== 105.05);
   await page.locator('.tab[data-day="2"]').click();
@@ -235,4 +239,43 @@ test('street map fallback and AMap numbered stops work through generated itinera
   await page.goto(pageUrl + '#day-1');
   assert.equal(await box.locator('.map-settings').count(), 0);
   assert.deepEqual(errors, []);
+});
+
+test('hosted map switches independently of local credentials and ignores mirrored deployments', async t => {
+  const html = execFileSync('python3', ['-B','-c',fixtures], {cwd:root,encoding:'utf8',maxBuffer:12_000_000})
+    .replace('<!-- AMAP_SITE -->', '<meta name="travel-amap-site" content="https://guide.example.test/">');
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const browser = await chromium.launch(existsSync(chrome) ? {executablePath:chrome} : {});
+  t.after(() => browser.close());
+  const p = await browser.newPage({reducedMotion:'reduce'});
+  p.setDefaultTimeout(10000);
+  const events = [], errors = [];
+  p.on('pageerror',e=>errors.push(e.name));
+  await p.addInitScript(() => {
+    localStorage.setItem('amap_web_key','d'.repeat(32));
+    sessionStorage.setItem('travel_amap_session_js','e'.repeat(32));
+  });
+  await p.route('**/*', route => {
+    const r = route.request(), u = new URL(r.url());
+    if (r.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:html});
+    if (u.pathname === '/amap-site.json') {
+      events.push(u.origin);
+      return route.fulfill({json:{site:'https://guide.example.test/',key:fakeKey,
+        serviceHost:'https://proxy.example.test/_AMapService',version:'1.4.15'}});
+    }
+    if (u.hostname === 'webapi.amap.com') {
+      events.push([u.searchParams.get('key')===fakeKey,u.searchParams.get('v')]);
+      return route.fulfill({contentType:'text/javascript',body:amapFixture});
+    }
+    return route.abort();
+  });
+  await p.goto(pageUrl+'#map-setup');
+  await p.locator('#map[data-provider=amap]').waitFor();
+  assert.equal(await p.locator('.map-settings').count(),0);
+  assert.equal(await p.locator('[data-map-switch]').innerText(),'切换到 OpenStreetMap');
+  assert.deepEqual(await p.evaluate(()=>window._AMapSecurityConfig), {serviceHost:'https://proxy.example.test/_AMapService'});
+  await p.goto('https://guide.example.test/wrong/map/');
+  await p.locator('#map .map-status').filter({hasText:/不可用/}).waitFor();
+  assert.deepEqual(events,['https://guide.example.test',[true,'1.4.15']]);
+  assert.deepEqual(errors,[]);
 });

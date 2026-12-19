@@ -163,17 +163,23 @@ class PublicationTests(unittest.TestCase):
         git("init", "-q", "-b", "main")
         git("commit", "--allow-empty", "-qm", "empty")
         trip, page, flat = pair()
-        page = page.replace("<html>", "<html><head><!-- WEATHER_SITE --></head>")
+        page = page.replace("<html>", "<html><head><!-- AMAP_SITE --><!-- WEATHER_SITE --></head>")
         def preview():
             with TemporaryDirectory() as tmp:
                 return pages.sync_tree(tmp, str(origin), CFG, trip, page, flat, None, True)[2]
         entry = "20270405-chengdu/index.html"
         self.assertNotIn('name="travel-weather-site"', preview()[entry])
         (origin/"weather-site.json").write_text('{"key":"TEST_DATA_NOT_FOR_PAGE"}')
-        git("add", "-f", "weather-site.json")
+        self.assertNotIn('name="travel-amap-site"', preview()[entry])
+        (origin/"amap-site.json").write_text('{"key":"MAP_TEST_DATA_NOT_FOR_PAGE"}')
+        git("add", "-f", "weather-site.json", "amap-site.json")
         git("commit", "-qm", "public site configuration")
         files = preview()
         self.assertNotIn("weather-site.json", files)
+        self.assertNotIn("amap-site.json", files)
+        self.assertIn('name="travel-amap-site" content="' + CFG["site"] + '"', files[entry])
+        self.assertNotIn("travel-amap-site", files["20270405-chengdu/offline_flat.html"])
+        self.assertNotIn("travel-amap-site", page)
         self.assertIn('name="travel-weather-site" content="' + CFG["site"] + '"', files[entry])
         self.assertNotIn("TEST_DATA_NOT_FOR_PAGE", str(files))
         self.assertNotIn("travel-weather-site", files["20270405-chengdu/offline_flat.html"])
