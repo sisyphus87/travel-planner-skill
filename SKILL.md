@@ -24,7 +24,7 @@ description: 默认用于中国大陆行程编排、初版路书与行前准备�
 | 城市美食合集与每日餐厅 | [先按城市查小红书](references/meal-recommendations.md)，全城风味含无店食物和同菜多店。每日餐次另按路线选店，高德只导航具体分店 |
 | 景点、接驳、天气或临场调整 | [按问题查证](planning-guide.md#research)。单项只核相关能力 |
 | 续改、回传、记账与预订 | [变更范围](references/multi-turn-protocol.md) · [手动回传](references/preparation.md#review)。只重查变更、失效和新增项 |
-| 生成、换肤或发布 | [构建与验收](references/user-playbook.md) · [发布](references/deployment.md)。旧稿另存，核对实际线上结果。已启用备用站时分别给出主备链接和验证结果 |
+| 生成、换肤或发布 | [构建与验收](references/user-playbook.md) · [发布](references/deployment.md)。旧稿另存，核对实际线上结果。私有仓库模式只分享核实过的 Cloudflare 网址。公开双站分别给链接和验证结果 |
 | 安装、升级、排错 | [配置](references/setup-guide.md)。只在需要时展开 |
 
 私密或仅本地预览用 `--local-only`。个人资料、原始评价、账号、账本、备份与反馈不公开。环境变更、公开分享、代发、预订和付款须有对应授权。只在用户明确要求时写入记忆。 网页统一按[跨页跳转与阅读恢复](references/user-playbook.md#三改动与导航)处理，外链默认新开，优先唤起可用 App，自动恢复本机阅读位置。

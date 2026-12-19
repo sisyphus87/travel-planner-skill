@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a checked pair of travel guides to an existing GitHub Pages site."""
+"""Publish checked guides via GitHub Pages or a private source and Cloudflare Pages."""
 from __future__ import annotations
 
 import argparse
@@ -48,11 +48,13 @@ def settings():
     if (not all(isinstance(cfg.get(k), str) for k in ("repository", "branch", "site"))
             or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*", str(cfg.get("repository")))
             or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", str(cfg.get("branch", "")))
-            or cfg.get("visibility") != "public"
+            or cfg.get("visibility") not in ("public", "private")
             or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/(?:[a-zA-Z0-9._-]+/)*", str(cfg.get("site")))):
-        raise PublicationError("请核对 pages.json 的仓库、分支、公开可见性与 HTTPS 站点根地址")
+        raise PublicationError("请核对 pages.json 的仓库、分支、可见性与 HTTPS 站点根地址")
     try:
-        mirror.settings(cfg)
+        cf = mirror.settings(cfg)
+        if private_source(cfg) and not cf:
+            raise PublicationError("私有来源需要 Cloudflare 发布目标")
     except mirror.MirrorError as exc:
         raise PublicationError(str(exc)) from None
     return cfg
@@ -194,9 +196,22 @@ def api(endpoint):
                 raise
 
 
+def private_source(cfg):
+    return cfg.get("visibility") == "private"
+
+
+def share_site(cfg):
+    return mirror.site(cfg["cloudflare"]) if private_source(cfg) else cfg["site"]
+
+
 def target(cfg):
     repo = cfg["repository"]
     info = api("repos/" + repo)
+    if private_source(cfg):
+        if (info["full_name"].lower() != repo.lower() or info["visibility"] != "private"
+                or not info["permissions"]["push"] or info.get("has_pages") is not False):
+            raise PublicationError("请核对私有仓库、写入权限和 GitHub Pages 停用状态")
+        return
     pages = api(f"repos/{repo}/pages")
     if (info["full_name"].lower() != repo.lower() or info["visibility"] != "public"
             or not info["permissions"]["push"] or not pages.get("public")
@@ -406,7 +421,7 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
         page = page.replace("<!-- AMAP_SITE -->", meta, 1)
         check_pair(page, flat)
     if "<!-- READING_CODES -->" in page:
-        page = reading_codes(page, trip, cfg["site"] + slug + "/")
+        page = reading_codes(page, trip, share_site(cfg) + slug + "/")
         check_pair(page, flat)
     if slug in names:
         previous = embedded(read(main))
@@ -414,14 +429,17 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
         if ((old_id and old_id != trip.get("trip_id")) or
                 (not old_id and (not requested or previous["days"][0]["date"] != trip["days"][0]["date"]))):
             raise PublicationError("目录已属于其他行程，未覆盖")
+    root = share_site(cfg)
+    if private_source(cfg):
+        readme = readme.replace(cfg["site"], root)
     already_linked = (f'./{slug}/"' in index and f'./{offline}"' not in index and
-                      all(f"({cfg['site']}{name})" in readme for name in (slug + "/", offline)))
+                      all(f"({root}{name})" in readme for name in (slug + "/", offline)))
     stable = not stamp or f'data-trip="{stamp}"' in index
     if prep_pair:
         already_linked = already_linked and f'./{prepare}"' in index and all(
-            f"({cfg['site']}{p})" in readme for p in (prepare, backup))
+            f"({root}{p})" in readme for p in (prepare, backup))
     if not (already_linked and stable and page == read(main) and flat == read(offline)):
-        index, readme = catalogs(index, readme, cfg["site"], slug, stamp, trip, bool(prep_pair))
+        index, readme = catalogs(index, readme, root, slug, stamp, trip, bool(prep_pair))
     files = {main: page, offline: flat, "index.html": index, "README.md": readme}
     if prep_pair:
         files.update({prepare: prep_pair[0], backup: prep_pair[1]})
@@ -461,6 +479,10 @@ def fetch_url(url):
 
 def verify(cfg, sha, files, attempts=18):
     repo, site = cfg["repository"], cfg["site"]
+    if private_source(cfg):
+        if api(f"repos/{repo}/commits/{cfg['branch']}")["sha"] != sha:
+            raise PublicationError("私有仓库提交已变动")
+        return
     # The remote SHA binds all four blobs, including README. Pages serves the
     # directory URL instead of index.html. Never accept an old cached HTML page.
     pending = {site + name.removesuffix("index.html"): text.encode()
@@ -495,16 +517,36 @@ def verify(cfg, sha, files, attempts=18):
     raise PublicationError("Pages 构建或线上内容未核实，请检查部署状态并重试")
 
 
+def retarget_codes(page, base):
+    # The old QR target is encoded in an SVG, invisible to ordinary URL rewriting.
+    pattern = r'(?:<template id="qr-[^"]+">.*?</template>\s*)+'
+    def replace(match):
+        rendered = reading_codes("<!-- READING_CODES -->", embedded(page), base)
+        ids = r'<template id="(qr-[^"]+)"'
+        if sorted(re.findall(ids, rendered)) != sorted(re.findall(ids, match.group())):
+            raise PublicationError("无法更新站内二维码，请检查 qrcode 和路线数据")
+        return rendered
+    return re.sub(pattern, replace, page, flags=re.S)
+
+
 def mirror_snapshot(cfg, sha):
-    # Request the immutable public archive. Do not check out code, follow symlinks,
-    # run hooks or send GitHub credentials to the archive endpoint.
+    # Only gh accesses private archives. Never extract untrusted paths to disk.
     import io
     import tarfile
     if not re.fullmatch("[a-f0-9]{40}", sha):
         raise PublicationError("主站提交编号无效")
     url = "https://codeload.github.com/" + cfg["repository"] + "/tar.gz/" + sha
-    data = command(["curl", "--disable", "-fsS", "--proto", "=https", "--max-time", "18",
-                    "--retry", "1", "--max-filesize", "67108864", url])
+    if private_source(cfg):
+        for attempt in range(2):
+            try:
+                data = command(["gh", "api", "--hostname", "github.com", "repos/"+cfg["repository"]+"/tarball/"+sha])
+                break
+            except PublicationError:
+                if attempt:
+                    raise
+    else:
+        data = command(["curl", "--disable", "-fsS", "--proto", "=https", "--max-time", "18",
+                        "--retry", "1", "--max-filesize", "67108864", url])
     try:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             entries = {}
@@ -513,12 +555,17 @@ def mirror_snapshot(cfg, sha):
                 if not entry.isfile() or entry.mode & 0o111:
                     continue
                 if name in entries or entry.size > LIMIT:
-                    raise PublicationError("主站归档含重复或超限文件")
+                    raise PublicationError("来源归档含重复或超限文件")
                 entries[name] = entry
-            return mirror.snapshot(cfg, {name:"100644" for name in entries},
-                                   lambda name: archive.extractfile(entries[name]).read(), SLUG)
+            files = mirror.snapshot(cfg, {name:"100644" for name in entries},
+                                    lambda name: archive.extractfile(entries[name]).read(), SLUG)
+            if private_source(cfg):
+                for name, raw in files.items():
+                    if name.endswith("/index.html") and b'<template id="qr-' in raw:
+                        files[name] = retarget_codes(raw.decode(), share_site(cfg)+name.removesuffix("index.html")).encode()
+            return files
     except tarfile.TarError:
-        raise PublicationError("主站归档不可用") from None
+        raise PublicationError("来源归档不可用") from None
 
 
 def sync_mirror(cfg, sha=None, *, export=None, verify_only=False, required=None):
@@ -529,15 +576,17 @@ def sync_mirror(cfg, sha=None, *, export=None, verify_only=False, required=None)
     def current():
         return api(repo + "/commits/" + cfg["branch"])["sha"]
     try:
-        if sha is None:
+        if sha is None or private_source(cfg):
             target(cfg)
+        if sha is None:
             sha = current()
-        build = api(repo + "/pages/builds/latest")
-        if build.get("commit") != sha or build.get("status") != "built":
-            raise PublicationError("GitHub Pages 尚未完成该版本构建")
+        if not private_source(cfg):
+            build = api(repo + "/pages/builds/latest")
+            if build.get("commit") != sha or build.get("status") != "built":
+                raise PublicationError("GitHub Pages 尚未完成该版本构建")
         files = mirror_snapshot(cfg, sha)
         if required and not set(required).issubset(files):
-            raise PublicationError("主站已核实，备用站缺少目标页，请核对目录或 cloudflare.comparisons")
+            raise PublicationError("仓库已核实，Cloudflare 缺少目标页，请核对目录或 cloudflare.comparisons")
         if export:
             mirror.export_zip(files, export)
             print("已导出备用站上传包，尚未发布", export)
@@ -553,7 +602,7 @@ def sync_mirror(cfg, sha=None, *, export=None, verify_only=False, required=None)
     except (ValueError, OSError, TypeError, KeyError, AttributeError):
         raise PublicationError("请核对备用站配置、归档和输出路径") from None
     except mirror.MirrorError as exc:
-        raise PublicationError("Cloudflare 备用站未确认。"+str(exc)) from None
+        raise PublicationError("Cloudflare 站点未确认。"+str(exc)) from None
     print("已核对 Cloudflare 目录和配套文件", mirror.site(cf), sha[:12])
 
 
@@ -573,13 +622,15 @@ def publish(cfg, page, flat, requested=None, dry_run=False, *, prep_pair=None):
         verify(cfg, sha, files)
     except (PublicationError, ValueError, KeyError, TypeError) as exc:
         raise PublicationError(f"仓库已有提交 {sha[:12]}，Pages 尚未核实") from exc
-    url = cfg["site"] + slug + "/"
+    if private_source(cfg):
+        sync_mirror(cfg, sha, required=[k for k in files if k.endswith(".html")])
+    url = share_site(cfg) + slug + "/"
     print("交互版", url)
     if prep_pair:
         print("行前准备", url+"prepare.html")
         print("行前离线备用", url+"prepare_offline.html")
     print("离线备用下载", url + "offline_flat.html")
-    if cfg.get("cloudflare"):
+    if cfg.get("cloudflare") and not private_source(cfg):
         sync_mirror(cfg, sha, required=[k for k in files if k.endswith(".html")])
         backup = mirror.site(cfg["cloudflare"]) + slug + "/"
         print("备用路书", backup)
@@ -590,6 +641,9 @@ def publish(cfg, page, flat, requested=None, dry_run=False, *, prep_pair=None):
 def check_deployment(cfg):
     """Check the target separately from the last deployment, without writing to Pages."""
     target(cfg)
+    if private_source(cfg):
+        api(f"repos/{cfg['repository']}/commits/{cfg['branch']}")["sha"]
+        return "private"
     try:
         state = api("repos/" + cfg["repository"] + "/pages/builds/latest")
         status = state.get("status") if isinstance(state, dict) else None
@@ -609,8 +663,8 @@ def main():
                         help="已核对两版为同一旅行且适合公开。仅用于旧稿换肤或人工验收")
     parser.add_argument("--pages-path", help="既有旅行的目录名")
     parser.add_argument("--dry-run", action="store_true", help="只读比较，不推送")
-    parser.add_argument("--mirror", action="store_true", help="从已发布的主站重新同步 Cloudflare")
-    parser.add_argument("--verify-mirror", action="store_true", help="仅核对备用站文件")
+    parser.add_argument("--mirror", action="store_true", help="从已授权的 GitHub 仓库重新同步 Cloudflare")
+    parser.add_argument("--verify-mirror", action="store_true", help="仅核对 Cloudflare 文件")
     parser.add_argument("--mirror-zip", type=Path, help="仅导出手动上传包，不覆盖已有文件")
     args = parser.parse_args()
     if sum(map(bool, (args.check, args.reviewed, args.mirror, args.verify_mirror, args.mirror_zip))) != 1:
@@ -626,10 +680,11 @@ def main():
             return
         if args.check:
             status = check_deployment(cfg)
-            if status != "built":
+            if status not in ("built", "private"):
                 parser.error("Pages 权限与来源已核实。最新部署" +
                              {"errored": "失败", "building": "尚在进行", "unknown": "状态未知"}[status])
-            print("已核实仓库、分支、写入权限与 Pages 来源，最近一次部署成功")
+            print("已核实私有仓库、分支与写入权限，GitHub Pages 已关闭" if status=="private" else
+                  "已核实仓库、分支、写入权限与 Pages 来源，最近一次部署成功")
             if cfg.get("cloudflare"):
                 mirror.check(cfg["cloudflare"])
                 print("已核对 Cloudflare 登录和直接上传项目，未试写")

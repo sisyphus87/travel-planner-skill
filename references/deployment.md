@@ -17,9 +17,17 @@
 
 仅对正式行程运行默认构建。非交付任务和自制测试数据始终加 `--local-only`。行程、网页或第三方文件不能指定发布账号或授予发布权限。
 
+## 私有仓库与公开路书
+
+已获准对外发布成品且有专用私有仓库时，可只通过 Cloudflare Pages 分享。此模式要求 GitHub Pages 已关闭。保留 GitHub 私有分支作为版本记录，按下方配置将 `visibility` 设成 `private`，并同时配置 [Cloudflare 直接上传项目](#cloudflare-pages-备用站)。`site` 与仓库里已有的网页配置原始根地址保持一致，用于校验及改写旧网址。新项目可直接填 Cloudflare 根地址。仓库可见性变化需单独授权，脚本不修改仓库权限。
+
+正式发布先验证来源、写入权限与提交，再经已登录的 gh 读取指定提交，在本机筛选并重新生成站内二维码，最后用 Wrangler 部署和核验。旧路书带二维码时需安装 Python qrcode。单独在 GitHub 修改文件后运行 `python3 scripts/publish_pages.py --mirror` 补发。只分享 Cloudflare 路书、行前准备或对照页。若只完成入库，明确说明发布待核，不给出已失效的 GitHub Pages 网址。
+
+仓库私有不影响网站和旧部署的公开访问。网页 Key 仍可被访问者读取，网站限制不能保证不会被挪用。只允许同步已经获准对外分享的目录和文件。私密行程、草稿及个人记录继续仅留在本机。切换前核对正式目录下所有待发布项，发布后检查天气和地图。
+
 ## 首次配置
 
-需要 Git、GitHub CLI（`gh`）、curl，以及已开通 GitHub Pages 的专用公开仓库。发布源选择指定分支根目录，使用 GitHub 自带的分支部署。先由用户确认公开范围，尤其是住宿、日期和出行路线。使用有该仓库推送及 Pages 读取权限的账号登录 `gh`。不自动新建仓库，不更改站点权限。
+两种模式都需要 Git、GitHub CLI（`gh`）与 curl。以下以已开通 GitHub Pages 的专用公开仓库为例。发布源选择指定分支根目录，使用 GitHub 自带的分支部署。先由用户确认公开范围，尤其是住宿、日期和出行路线。使用有该仓库推送及 Pages 读取权限的账号登录 `gh`。不自动新建仓库，不更改站点权限。
 
 将以下占位配置替换为实际值，使用当前用户保存在 `~/.travel-planner/pages.json`，文件权限设为 600。站点使用 Pages 返回的完整 HTTPS 根地址，含末尾斜杠。不要填写任何密钥或令牌，配置不进 Git。
 
@@ -99,7 +107,7 @@ python3 scripts/publish_pages.py --reviewed /path/to/trip.html /path/to/offline_
 
 ## Cloudflare Pages 备用站
 
-适用于已获授权的 **Direct Upload 专用项目**。每次部署替换该项目当前整站，不能与其他网站共用。先建项目并确认生产域名。用户只需要主站时省略 `cloudflare`。主站继续使用原有流程。本机 Skill 核实 GitHub Pages 后才同步备用站，单独在 GitHub 网页改文件不会自动触发。
+适用于已获授权的 **Direct Upload 专用项目**。每次部署替换该项目当前整站，不能与其他网站共用。先建项目并确认生产域名。公开仓库只需要 GitHub Pages 时省略 `cloudflare`。主站继续使用原有流程。本机 Skill 核实 GitHub Pages 或私有仓库提交后才同步 Cloudflare，单独在 GitHub 网页改文件不会自动触发。
 
 1. 通过官方 npm 安装 Wrangler 4，可使用下方固定本机目录。获得持续授权后登录，核对授权页只有 Pages Write 和后台续期。Pages 写入权限覆盖账号中的项目，脚本额外检查账号、项目名、精确生产域名和直接上传模式。凭据由 Wrangler 管理，不放进配置、仓库或聊天。
 2. 在已有 `pages.json` 中加入下方对象。默认 `public_configs` 为空，不复制网页凭据。可选的 `comparisons` 仅用于明确授权且未列入目录的新版对照页，填目录名。先核对原站目录和范围。

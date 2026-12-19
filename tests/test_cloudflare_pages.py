@@ -144,3 +144,52 @@ class MirrorTests(unittest.TestCase):
             sync.assert_not_called()
             pages.publish(self.cfg,"","")
             sync.assert_called_once_with(self.cfg,"a"*40,required=[])
+
+    def test_private_source_needs_target_and_never_reads_pages_build(self):
+        self.cfg["visibility"]="private"
+        repo=dict(full_name=self.cfg["repository"],visibility="private",permissions={"push":True},has_pages=False)
+        with patch.object(pages,"api",return_value=repo) as api:
+            pages.target(self.cfg)
+            api.assert_called_once_with("repos/example/travel")
+            for delta in ({"visibility":"public"},{"has_pages":True},{"permissions":{"push":False}}):
+                api.return_value={**repo,**delta}
+                with self.assertRaises(pages.PublicationError):
+                    pages.target(self.cfg)
+        self.assertEqual(pages.share_site(self.cfg),"https://guide-test.pages.dev/")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(pages,"CONFIG",Path(tmp)/"pages.json"):
+            cfg=dict(self.cfg,sync_on_delivery=True)
+            pages.CONFIG.write_text(json.dumps(cfg))
+            pages.CONFIG.chmod(0o600)
+            self.assertEqual(pages.settings(),cfg)
+            del cfg["cloudflare"]
+            pages.CONFIG.write_text(json.dumps(cfg))
+            with self.assertRaises(pages.PublicationError):
+                pages.settings()
+
+    def test_private_sync_checks_commit_and_live_content(self):
+        self.cfg["visibility"]="private"
+        sha="d"*40
+        files=self.snapshot()
+        with patch.object(pages,"api",return_value={"sha":sha}) as api,patch.object(pages,"target"), \
+             patch.object(pages,"mirror_snapshot",return_value=files),patch.object(cf,"check"), \
+             patch.object(cf,"deploy") as deploy,patch.object(cf,"verify") as verify:
+            pages.verify(self.cfg,sha,{})
+            pages.sync_mirror(self.cfg,sha,required=["index.html"])
+            deploy.assert_called_once_with(self.cf,files,sha)
+            verify.assert_called_once_with(self.cf,files)
+            self.assertTrue(all(c.args[0]=="repos/example/travel/commits/main" for c in api.call_args_list))
+            api.return_value={"sha":"b"*40}
+            with self.assertRaises(pages.PublicationError):
+                pages.sync_mirror(self.cfg,sha)
+            self.assertEqual(deploy.call_count,1)
+
+    def test_rewrite_existing_reading_qr_checks_all_ids(self):
+        prefix='window.tripData = {};'
+        old='<template id="qr-d1-p1">old</template>'
+        base="https://example.pages.dev/20280101-example/"
+        with patch.object(pages,"reading_codes",return_value=old.replace("old","new")) as codes:
+            self.assertEqual(pages.retarget_codes(prefix+old,base),prefix+old.replace("old","new"))
+            codes.assert_called_once_with("<!-- READING_CODES -->",{},base)
+            codes.return_value=""
+            with self.assertRaises(pages.PublicationError):
+                pages.retarget_codes(prefix+old,base)

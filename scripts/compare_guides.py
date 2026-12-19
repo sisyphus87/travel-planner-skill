@@ -500,10 +500,11 @@ def main():
             except pages.PublicationError:
                 print(f"提交 {sha[:12]} 已在远端，Pages 内容尚未核实", file=sys.stderr)
                 raise
-            print(cfg["site"] + args.pages_path + "/")
+            if not pages.private_source(cfg):
+                print(cfg["site"] + args.pages_path + "/")
             if cfg.get("cloudflare"):
                 pages.sync_mirror(cfg, sha, required=files)
-                print("备用对照页", pages.mirror.site(cfg["cloudflare"]) + args.pages_path + "/")
+                print("对照页" if pages.private_source(cfg) else "备用对照页", pages.mirror.site(cfg["cloudflare"]) + args.pages_path + "/")
         else:
             install_outputs(output, comparison, page, archive)
         print(output)
