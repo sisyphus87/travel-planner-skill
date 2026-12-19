@@ -55,7 +55,7 @@ const hostedWeather=(()=>{
     const value=res.data
     const code=res.ok?Number(value?.error?.status ?? value?.code):res.status
     if([401,403,429].includes(code) && credential===config){
-      paused=code===429?'和风查询暂时受限':'和风天气暂不可用'
+      paused=code===429?'查询暂时受限':'天气暂不可用'
       return null
     }
     if(!value || value.error || (mode==='rain' && String(value.code)!=='200'))return null
@@ -87,13 +87,13 @@ const hostedWeather=(()=>{
   }
   return {
     locations,
-    async load(d,date,point,{force,brief,active}){
+    async load(d,point,{force,includeCurrent,active}){
       if(force && paused){paused='';config=null}
       await setup()
       if(!active())return null
       if(!config && !window.AMAP_KEY && !window.AMap?.plugin)
         return {notice:enabled?'天气暂不可用':'查看气象台预报',points:[]}
-      const data=await query({day:d.day,date,weather_points:[point]},{brief,force})
+      const data=await query({day:d.day,date:d.date,weather_points:[point]},{includeCurrent,force})
       return {...data,notice:paused}
     },
   }

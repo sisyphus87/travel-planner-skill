@@ -7,6 +7,8 @@ const {resolve} = require('node:path');
 const root = resolve(__dirname, '..');
 const runtime = resolve(require('node:os').homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node');
 const {chromium} = require(require.resolve('playwright', {paths: [root, runtime]}));
+const {createHash} = require('node:crypto');
+const integrity = body => 'sha256-' + createHash('sha256').update(body).digest('base64');
 const pageUrl = 'https://guide.example.test/map/';
 const fakeKey = 'a123456789abcdef'.repeat(2);
 
@@ -94,8 +96,27 @@ const amapFixture = `
 `;
 
 test('street map fallback and AMap numbered stops work through generated itinerary', async t => {
+  // Use the mock assets' own SRI hashes so the production loader also checks both in this test.
+  const streets = `
+    window.L = {
+      map(el) {
+        return {el, remove() { el.replaceChildren(); }, attributionControl:{setPrefix(){}},
+          on(){}, invalidateSize(){}, fitBounds(){}, getZoom(){return 15;},
+          setView(point){ window.streetCenter=point; }};
+      },
+      tileLayer(){return {on(){},addTo(){}};},
+      divIcon(options){return options;},
+      marker(point, {icon}) {
+        return {addTo(map){map.el.append(icon.html);return this;},on(){return this;},setZIndexOffset(){}};
+      }
+    };
+`;
+  const css = '.leaflet-container { overflow: hidden }';
+  let serveStreets = false;
   const pageHtml = execFileSync('python3', ['-B', '-c', fixtures],
-    {cwd: root, encoding: 'utf8', maxBuffer: 12_000_000});
+    {cwd: root, encoding: 'utf8', maxBuffer: 12_000_000})
+    .replace(/(leaflet\.css',[^}]+integrity: ')[^']+/, '$1' + integrity(css))
+    .replace(/(leaflet\.js',[^}]+integrity: ')[^']+/, '$1' + integrity(streets));
   const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const browser = await chromium.launch(existsSync(chrome) ? {executablePath: chrome} : {});
   t.after(() => browser.close());
@@ -110,6 +131,11 @@ test('street map fallback and AMap numbered stops work through generated itinera
     const url = new URL(route.request().url());
     if (url.hostname === 'guide.example.test')
       return route.fulfill({contentType: 'text/html', body: pageHtml});
+    if (serveStreets && url.hostname === 'cdn.jsdelivr.net') {
+      const style = url.pathname.endsWith('.css');
+      return route.fulfill({contentType: style ? 'text/css' : 'text/javascript',
+        headers:{'access-control-allow-origin':'*'}, body:style ? css : streets});
+    }
     if (url.hostname === 'webapi.amap.com') {
       assert.equal(url.searchParams.get('v'), '2.0');
       assert.equal(url.searchParams.get('key'), fakeKey);
@@ -160,7 +186,29 @@ test('street map fallback and AMap numbered stops work through generated itinera
   assert.equal(await box.locator('[data-map-stop="3"]').getAttribute('aria-pressed'), 'true');
   assert.deepEqual(await page.evaluate(() => window.fixtureMap.centers.at(-1)), [105.05, 31.65]);
 
+  assert.equal(await box.locator('.map-settings,[data-map-settings]').count(), 0);
+  const swap = box.locator('[data-map-switch]');
+  assert.equal(await swap.innerText(), '切换到 OpenStreetMap');
+  const destination = await box.locator('[data-map-go]').getAttribute('href');
+  // Reject the CDN once. The selected stop and a way back to AMap must survive failure.
+  await swap.click();
+  await box.getByRole('status').filter({hasText: /在线地图暂不可用/}).waitFor();
+  assert.equal(await box.locator('[data-map-go]').getAttribute('href'), destination);
+  await swap.click();
+  await page.locator('#map[data-provider=amap]').waitFor();
+  assert.equal(await box.locator('[data-map-stop="3"]').getAttribute('aria-pressed'), 'true');
+  serveStreets = true;
+  await swap.press('Enter');
+  await page.locator('#map[data-provider=osm]').waitFor();
+  assert.equal(await swap.innerText(), '切换到高德地图');
+  assert.ok(await swap.evaluate(button => button === document.activeElement));
+  assert.equal(await box.locator('[data-map-go]').getAttribute('href'), destination);
+  assert.equal(await box.locator('[data-map-stop="3"]').getAttribute('aria-pressed'), 'true');
+  const [lat, lng] = await page.evaluate(() => window.streetCenter);
+  assert.ok(Math.abs(lat - 31.65) < .02 && Math.abs(lng - 105.05) < .02 && lng !== 105.05);
   await page.locator('.tab[data-day="2"]').click();
+  await page.locator('#map[data-provider=osm]').waitFor();
+  await swap.click();
   await page.locator('#map[data-provider=amap]').waitFor();
   assert.ok(await box.locator('[data-map-stop="1"]').isDisabled());
   assert.ok(!(await marks.allTextContents()).includes('1'));
@@ -168,5 +216,9 @@ test('street map fallback and AMap numbered stops work through generated itinera
   await page.context().setOffline(true);
   await page.locator('#map[data-provider=offline]').waitFor();
   assert.ok(await box.getByRole('status').filter({hasText: /当前离线/}).isVisible());
+  await page.goto(pageUrl + '#map-setup');
+  assert.equal(await box.locator('.map-settings[open]').count(), 1);
+  await page.goto(pageUrl + '#day-1');
+  assert.equal(await box.locator('.map-settings').count(), 0);
   assert.deepEqual(errors, []);
 });

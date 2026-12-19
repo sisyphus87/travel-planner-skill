@@ -78,8 +78,8 @@ python3 scripts/publish_pages.py --reviewed /path/to/trip.html /path/to/offline_
 
 ## 地图 Key
 
-- Key 只能由浏览者在页面的 Key 输入框填写；
+- 日常网页直接显示底图。浏览者可用[本机配置入口](setup-guide.md#html-地图-key)管理高德凭据。
 - 页面把 Key 保存到当前浏览器的 `localStorage`；
 - 不使用 `?k=` URL 参数；
 - 不把 Key 写进 HTML、JSON、提交记录、截图或聊天消息；
-- 共享页面不等于共享 Key，每台设备自行配置。
+- 已配置高德的设备可一键切换到 OpenStreetMap，未配置时直接使用 OpenStreetMap。

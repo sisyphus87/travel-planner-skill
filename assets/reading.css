@@ -37,5 +37,5 @@ html:has(#note-reader[open]){overflow:hidden}
 
 #note-reader .note-scan[hidden]{display:none}
 .poi-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
-.poi-actions a,.poi-actions .only-hint,.xhs-link{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;min-height:38px;box-sizing:border-box;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:15px;font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.poi-actions a,.xhs-link{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;min-height:38px;box-sizing:border-box;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:15px;font-weight:600;text-decoration:none;overflow-wrap:anywhere}
 .poi-actions .xhs-link svg{width:17px;height:17px}

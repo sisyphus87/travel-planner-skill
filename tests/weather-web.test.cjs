@@ -42,7 +42,7 @@ async function fixture(t,init={}){
       condition:{text:'多云'},temperature:{value:22}}],
     days:[daily('2026-09-18',16,25),daily('2026-09-19',17,24),daily('2026-09-20',16,24)],...init}
   // Preserve the real Navigation Timing entry so the test can distinguish page reloads.
-  await p.addInitScript(ms=>{Date.now=()=>ms},Date.parse(f.stamp))
+  await p.addInitScript(ms=>{window.testNow=ms;Date.now=()=>window.testNow},Date.parse(f.stamp))
   await p.route('**/*',async r=>{
     const req=r.request(), u=new URL(req.url()), h=req.headers()
     if(req.isNavigationRequest()&&u.hostname==='guide.example.test')return r.fulfill({contentType:'text/html',body:f.page})
@@ -60,7 +60,7 @@ async function fixture(t,init={}){
     if(u.pathname.includes('/hourly/'))json={hours:f.hours}
     if(u.pathname.includes('/weatheralert/'))json={metadata:{attributions:['气象台'],zeroResult:true},alerts:f.alerts}
     if(u.pathname.includes('/minutely/'))json={code:'200',summary:f.rain,updateTime:f.stamp}
-    if(u.pathname.includes('/weather/v1/current/'))json={validTime:f.stamp,temperature:{value:21},condition:{text:f.current}}
+    if(u.pathname.includes('/weather/v1/current/'))json={validTime:f.stamp,temperature:{value:f.temp??21},wind:{scale:f.wind??2},condition:{text:f.current}}
     return respond(f.error?{code:String(f.error)}:json)
   })
   const wx=p.locator('#wx-live'), refresh=wx.locator('.wx-refresh')
@@ -82,10 +82,11 @@ test('fresh Pages session needs no form or storage, compact on mobile, details a
   assert.equal(await wx.locator('input,.wx-settings').count(),0)
   assert.ok(!(await p.content()).includes(key))
   assert.equal(await p.evaluate(()=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes('TEST_ONLY'))),false)
-  assert.match(await wx.innerText(),/晴 21℃/)
+  assert.match(await wx.innerText(),/09\/18 预报/)
+  assert.doesNotMatch(await wx.innerText(),/21℃|实况|和风|预警|数据来源/)
   assert.match(await wx.innerText(),/16～25℃/)
   assert.doesNotMatch(await wx.innerText(),/天气设置|API|部分缺失|预警查询/)
-  assert.ok(await wx.locator('.wx-by').isVisible())
+  assert.equal(await wx.locator('.wx-by,.wx-attribution,a').count(),0)
   for(const width of [320,390,1280]){
     await p.setViewportSize({width,height:850})
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
@@ -93,13 +94,16 @@ test('fresh Pages session needs no form or storage, compact on mobile, details a
     if(process.env.WEATHER_QA_DIR)await wx.screenshot({path:resolve(process.env.WEATHER_QA_DIR,width+'.png')})
   }
   await wx.locator('.wx-open').click()
-  for(const text of ['和风预报','和风实况','逐小时预报','短时无雨','中央气象台','数据来源'])assert.ok((await wx.innerText()).includes(text),text)
+  assert.match(await wx.innerText(),/实况.*晴 21℃/)
+  assert.match(await wx.innerText(),/逐小时预报/)
+  assert.doesNotMatch(await wx.innerText(),/短时无雨|中央气象台|数据来源|未核实|预警|和风|更新于/)
+  assert.equal((await wx.innerText()).split('16～25℃').length,2)
   await p.context().setOffline(true)
   await wx.getByText(/离线中/).waitFor()
   await wx.locator('select').selectOption('1')
   assert.equal(f.calls.length,5)
   await p.context().setOffline(false)
-  await wx.getByText(/和风实况/).waitFor()
+  await wx.getByText(/实况/).waitFor()
   assert.equal(f.calls.length,10)
   await wx.locator('select').selectOption('0')
   await ready()
@@ -109,9 +113,10 @@ test('alerts and comparable temperatures pop on refresh, cancel/expired/negated 
   const {p,f,wx,dialog,update,day}=await fixture(t,{alerts:[warning]})
   await dialog.waitFor()
   assert.match(await dialog.innerText(),/大雾黄色预警/)
-  await dialog.getByText('查看详情').click()
-  await wx.locator('.wx-alert summary').click()
-  assert.match(await wx.innerText(),/谨慎驾驶/)
+  await dialog.getByText('知道了').click()
+  await wx.locator('.wx-open').click()
+  assert.equal(await wx.locator('.wx-alert').count(),0)
+  assert.doesNotMatch(await wx.innerText(),/谨慎驾驶|气象台/)
   await day(2)
   assert.equal(await dialog.count(),0)
   await day(1)
@@ -122,6 +127,12 @@ test('alerts and comparable temperatures pop on refresh, cancel/expired/negated 
   await p.keyboard.press('Escape')
   f.alerts=[{...warning,messageType:{code:'cancel'}},{...warning,expireTime:'2026-09-18T08:55+08:00'},
     {...warning,headline:'气象台解除大雾黄色预警'}]
+  f.rain='短时无雨，30分钟后有大雨'
+  await update()
+  assert.match(await dialog.innerText(),/大雨/)
+  await dialog.getByText('知道了').click()
+  await wx.locator('.wx-open').click()
+  assert.match(await wx.innerText(),/30分钟后有大雨/)
   f.rain='暂无大雨，未见冰雹'
   f.days=[daily('2026-09-18',5,25),daily('2026-09-19',0,17.1)]
   await update()
@@ -142,32 +153,76 @@ test('alerts and comparable temperatures pop on refresh, cancel/expired/negated 
   await update()
   assert.match(await dialog.innerText(),/风力达 7 级/)
 })
-test('far dates label local conditions, request detail on demand, and only interrupt explicit refresh',async t=>{
+test('far dates make no initial calls, expansion isolates current conditions even after a refresh',async t=>{
   const today='2026-08-01', then=today+'T09:00:00+08:00'
   const {p,f,wx,dialog,update,ready}=await fixture(t,{stamp:then,days:[daily(today,8,20)],
-    alerts:[{...warning,issuedTime:then,senderName:'城东区气象台',headline:'城东区气象台发布大雾黄色预警'}]})
-  assert.match(await wx.innerText(),/今日参考 08\/01/)
+    current:'暴雨',temp:37,wind:8,alerts:[{...warning,issuedTime:then}]})
+  assert.match(await wx.innerText(),/09\/18\s*尚未进入预报期/)
+  assert.equal(f.settings+f.calls.length,0)
   assert.equal(await dialog.count(),0)
-  assert.equal(await wx.locator('.wx-risk').innerText(),'今日 · 大雾黄色预警 ›')
-  assert.equal(f.calls.length,3)
-  assert.ok(!f.calls.some(v=>/hourly|minutely/.test(v.route)))
   await wx.locator('.wx-open').click()
   await ready()
-  assert.equal(f.calls.length,5)
-  assert.match(await wx.innerText(),/09\/18 暂无预报/)
+  assert.equal(f.calls.length,1)
+  assert.match(f.calls[0].route,/weather\/v1\/current/)
+  assert.match(await wx.innerText(),/实况 · 08-01 09:00.*暴雨 37℃/)
+  assert.doesNotMatch(await wx.locator('.wx-row').innerText(),/暴雨|37℃|今日|实况/)
   await update()
-  assert.match(await dialog.innerText(),/预报尚未发布/)
-  assert.match(await dialog.innerText(),/城东区气象台发布大雾黄色预警/)
-  await dialog.getByText('知道了').click()
+  assert.equal(await dialog.count(),0)
+  assert.ok(!await wx.locator('.wx-risk').isVisible())
+  assert.equal(f.calls.length,2)
+  await wx.locator('.wx-open').click()
+  assert.ok(!await wx.locator('.wx-refresh').isVisible())
   await p.reload()
   await ready()
-  await dialog.waitFor()
-  assert.match(await dialog.innerText(),/今日参考/)
-  await p.keyboard.press('Escape')
-  const count=f.calls.length
-  await p.evaluate(()=>{Date.now=()=>Date.parse('2026-09-21T09:00:00+08:00');document.dispatchEvent(new Event('visibilitychange'))})
+  assert.equal(f.calls.length,2)
+  assert.match(await wx.innerText(),/尚未进入预报期/)
+  await p.evaluate(()=>{window.testNow=Date.parse('2026-09-21T09:00:00+08:00');document.dispatchEvent(new Event('visibilitychange'))})
   await wx.getByText('行程已结束').waitFor()
-  assert.equal(f.calls.length,count)
+  assert.equal(f.calls.length,2)
+})
+test('China midnight moves the tenth-day boundary and no current value fills a missing day',async t=>{
+  const {p,wx,f,ready}=await fixture(t,{stamp:'2026-09-08T23:59:59+08:00'})
+  assert.match(await wx.innerText(),/尚未进入预报期/)
+  await p.evaluate(()=>{window.testNow=Date.parse('2026-09-09T00:00:00+08:00');document.dispatchEvent(new Event('visibilitychange'))})
+  await ready()
+  assert.match(await wx.innerText(),/16～25℃/)
+  assert.equal(f.calls.length,1)
+  f.days=[]
+  f.stamp=stamp
+  await p.evaluate(()=>{window.testNow=Date.parse('2026-09-18T09:00:00+08:00');document.dispatchEvent(new Event('visibilitychange'))})
+  await ready()
+  assert.match(await wx.innerText(),/暂无当日预报/)
+  assert.doesNotMatch(await wx.innerText(),/16～25℃|实况|21℃/)
+  await wx.locator('.wx-open').click()
+  assert.match(await wx.innerText(),/实况.*21℃/)
+})
+test('five overlapping warnings give two summaries, no visible attribution boilerplate, no false all-clear',async t=>{
+  const alerts=['道路结冰黄色','道路结冰黄色','道路结冰黄色','暴雪蓝色','暴雪蓝色'].map((type,i)=>{
+    const senderName=['南京市江宁区','南京市','江苏省'][i%3]+'气象台'
+    return {...warning,senderName,headline:senderName+'发布'+type+'预警'}
+  })
+  const {wx,p,f,dialog,update}=await fixture(t,{alerts})
+  assert.deepEqual(await dialog.locator('strong').allTextContents(),['道路结冰黄色预警','暴雪蓝色预警'])
+  await dialog.getByText('知道了').click()
+  assert.equal(await wx.locator('.wx-risk').innerText(),'道路结冰黄色预警、暴雪蓝色预警 ›')
+  await wx.locator('.wx-open').click()
+  assert.doesNotMatch(await wx.innerText(),/发布|气象台|核实|数据来源|等 5 项/)
+  assert.match(await p.locator('#weather-credit').textContent(),/气象台/)
+  f.alerts=[]
+  await update()
+  assert.doesNotMatch(await wx.innerText(),/预警|安全|气象台/)
+  assert.equal(await dialog.count(),0)
+})
+test('expanding tomorrow never promotes today’s heavy rain, heat or wind to the trip forecast',async t=>{
+  const {f,wx,dialog,day,ready}=await fixture(t)
+  f.temp=37; f.current='暴雨'; f.wind='7-8'
+  await day(2)
+  await wx.locator('.wx-open').click()
+  await ready()
+  assert.match(await wx.innerText(),/实况.*暴雨 37℃/)
+  assert.match(await wx.locator('.wx-row').innerText(),/17～24℃/)
+  assert.doesNotMatch(await wx.locator('.wx-row').innerText(),/37℃|暴雨|大风/)
+  assert.equal(await dialog.count(),0)
 })
 test('untrusted host, mirrored site, HTTP and offline sessions never forward a site credential',async t=>{
   const {f,p,wx,update}=await fixture(t,{config:{site,host:host+'.example.org',key}})
@@ -198,28 +253,29 @@ test('rate limits pause automatic requests, allow manual retry and independent A
     }
   })
   await update()
-  assert.match(await wx.innerText(),/点位与区县天气有差异/)
+  assert.doesNotMatch(await wx.innerText(),/区县对照|点位与区县天气有差异|高德实况/)
   f.status=429
   await update()
-  assert.match(await wx.innerText(),/和风查询暂时受限/)
-  assert.match(await wx.innerText(),/高德实况 锦江区/)
+  assert.match(await wx.innerText(),/锦江区.*预报/)
+  assert.match(await wx.innerText(),/多云转晴/)
+  assert.match(await wx.innerText(),/实况.*晴 20℃/)
   const count=f.calls.length
   await p.context().setOffline(true)
   await wx.getByText(/离线中/).waitFor()
   await wx.locator('select').selectOption('1')
   await p.context().setOffline(false)
-  await wx.getByText(/和风查询暂时受限/).waitFor()
+  await wx.getByText(/多云转晴/).waitFor()
   assert.equal(f.calls.length,count)
   f.status=200;f.error=403
   await update()
-  assert.match(await wx.innerText(),/和风天气暂不可用/)
+  assert.match(await wx.innerText(),/多云转晴/)
   const denied=f.calls.length
   await wx.locator('select').selectOption('0')
   await ready()
   assert.equal(f.calls.length,denied)
   f.error=0
   await update()
-  assert.match(await wx.innerText(),/和风实况/)
+  assert.match(await wx.innerText(),/实况.*晴 21℃/)
   assert.ok(f.calls.length>denied)
 })
 test('a delayed old stop cannot alert or replace the newly selected day',async t=>{
@@ -241,7 +297,7 @@ test('private proxy preserves manifest matching, data freshness and alert behavi
     points:[{label:'甲地',daily:{day:'晴',min:16,max:25,at:stamp},alerts:[],alertAt:stamp},
       {label:'乙地',alerts:[warning],alertAt:stamp}]}
   const {f,wx,dialog,update,p}=await fixture(t,{page:proxy,service})
-  assert.match(await dialog.innerText(),/乙地 · 气象台 · 大雾黄色预警/)
+  assert.match(await dialog.innerText(),/乙地 · 大雾黄色预警/)
   await p.keyboard.press('Escape')
   f.service.weather_id='invalid'
   await update()

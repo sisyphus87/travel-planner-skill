@@ -3,7 +3,7 @@ const noteApp=id=>'xhsdiscover://item/'+id;
 function timeActions(p){
  const [x,y]=mapCoords(p)||[];
  const href=Number.isFinite(x)&&Number.isFinite(y)?'https://uri.amap.com/marker?position='+x+','+y+'&name='+encodeURIComponent(naviPlaceName(p)||p.name)+'&coordinate=gaode&callnative=1':'';
- const link=p.site_only?'<span class="only-hint">按现场指引</span>':href?'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+(p.waypoints?.length?esc(p.idx+' · '+(p.nav_name||p.name)):'高德定位')+' ↗</a>':'';
+ const link=!p.site_only&&href?'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+(p.waypoints?.length?esc(p.idx+' · '+(p.nav_name||p.name)):'高德定位')+' ↗</a>':'';
  const extra=(p.waypoints||[]).map((v,j)=>{
   const xy=mapCoords(v);if(!xy)return '';
   const dest='https://uri.amap.com/marker?position='+xy.join(',')+'&name='+encodeURIComponent(v.name)+'&coordinate=gaode&callnative=1';

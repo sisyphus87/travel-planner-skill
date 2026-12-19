@@ -62,7 +62,7 @@ python scripts/render_html.py assets/template.html examples/chengdu-2026-09-18.j
 
 ## HTML 地图 Key
 
-浏览器地图使用高德 Web Key，与服务端 REST/MCP Key 可能不是同一类型。用户在渲染页面内输入，Key 只保存在该浏览器的 `localStorage`。JS 安全密钥如需填写只保存在标签页会话，可在地图设置清除。不要把 Key 放入分享网址、公开文件或行程数据。
+浏览器地图使用高德 Web Key，与服务端 REST/MCP Key 可能不是同一类型。普通网页不展示配置表单。需要配置或清除时，把路书网址末尾的片段换成 `#map-setup`，展开行程地图，在本机高德凭据中操作。Key 只保存在该浏览器的 `localStorage`。JS 安全密钥如需填写只保存在标签页会话。不要把 Key 放入分享网址、公开文件或行程数据。
 
 ## GitHub 发布
 

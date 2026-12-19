@@ -206,6 +206,10 @@
       }
 
       function initMap() {
+        window.addEventListener('hashchange', e => {
+          if ([e.oldURL, e.newURL].some(url => new URL(url).hash === '#map-setup') && mapIsOpen())
+            updateMap(currentDay);
+        });
         for (const event of ['online', 'offline']) {
           window.addEventListener(event, () => { if (mapIsOpen()) updateMap(currentDay); });
         }
@@ -222,7 +226,11 @@
         };
       }
 
-      function updateMap(dayIdx) {
+      // Keep the choice for this trip in this tab. A failed load never changes the preference.
+      const choiceKey = tripSlug() + '_basemap';
+      let preferStreets = false;
+      try { preferStreets = sessionStorage.getItem(choiceKey) === 'osm'; } catch {}
+      function updateMap(dayIdx, restore = null) {
         const day = D.days[dayIdx - 1];
         if (!day) return;
         const box = document.getElementById('map'), generation = ++mapGeneration;
@@ -244,10 +252,11 @@
 
         if (mapCoords(D.hotel)) stops.push(mapStation(D.hotel, 0, true));
         const all = stops.filter(stop => stop.coords), nearby = nearbyMapStops(stops);
-        let view, selected = null, visible = nearby;
+        let view, selected = null, visible = restore?.all ? all : nearby;
+        const allowSetup = location.protocol === 'file:' || location.hash === '#map-setup';
         box.innerHTML = `<div class="map-layout">
           <div><div class="map-provider"><strong data-map-brand>行程站点</strong><div>
-            <button type="button" class="map-action" data-map-settings hidden>设置高德</button>
+            <button type="button" class="map-action" data-map-switch hidden>切换到 OpenStreetMap</button>
             <button type="button" class="map-action" data-map-fit hidden>看全程</button>
             <button type="button" class="map-action" data-map-retry hidden>重试</button>
           </div></div><div class="map-canvas" role="region" aria-label="当天行程地图" hidden></div>
@@ -259,7 +268,7 @@
               aria-label="${esc(`查看 ${stop.time} 第 ${stop.idx} 站 ${stop.name} 的行程`)}">${esc(stop.time)} ↓</button>`}
           </li>`).join('')}</ol></div>
           <div class="map-footer"><a data-map-go target="_blank" rel="noopener noreferrer" hidden></a>
-          <details class="map-settings" hidden><summary>高德地图设置</summary>
+          ${allowSetup ? `<details class="map-settings"><summary>本机高德凭据</summary>
             <form class="map-key-form">
               <p>使用高德 Web 端 JS API Key，保存在当前浏览器。安全密钥如需填写，仅保存在此标签页会话。</p>
               <label>高德 Web Key <input id="map-key-input" type="password" autocomplete="off" spellcheck="false" maxlength="64"></label>
@@ -267,16 +276,13 @@
               <div class="map-key-actions"><button type="submit" class="map-action">应用地图设置</button>
               <button type="button" class="map-action" data-map-forget ${window.AMAP_KEY ? '' : 'hidden'}>清除本机设置</button></div>
               <p role="status" data-map-notice></p>
-            </form></details></div>`;
+            </form></details>` : ''}</div>`;
 
         const get = selector => box.querySelector(selector);
         const canvas = get('.map-canvas'), status = get('.map-status'), brand = get('[data-map-brand]');
         const fit = get('[data-map-fit]'), retry = get('[data-map-retry]'), link = get('[data-map-go]');
-        const settings = get('.map-settings'), settingsButton = get('[data-map-settings]');
+        const swap = get('[data-map-switch]');
         const buttons = [...box.querySelectorAll('[data-map-stop]')];
-        const note = get('[data-map-notice]'), input = get('#map-key-input');
-        input.placeholder = window.AMAP_KEY ? '本机已配置' : '粘贴高德 Web Key';
-
         function setNavigation(stop) {
           if (!stop?.coords || stop.siteOnly) { link.hidden = true; link.removeAttribute('href'); return; }
           const [lng, lat] = stop.coords;
@@ -289,9 +295,7 @@
           const visits = visible.filter(stop => !stop.hotel).length;
           const distant = visible.length < all.length
             ? `先看附近 ${visits} 站，点「看全程」可查看较远的位置。` : '';
-          const fallback = box.dataset.provider === 'osm'
-            ? (window.AMAP_KEY ? '高德底图暂不可用。' : '') + '街图位置供参考，导航使用高德。' : '';
-          status.textContent = [distant, '点站名定位，点时间查看安排。', fallback].filter(Boolean).join(' ');
+          status.textContent = distant;
         }
 
         function select(stop, center) {
@@ -322,34 +326,47 @@
           view?.fit(visible);
           mapStatus();
         };
-        retry.onclick = () => updateMap(dayIdx);
-        settingsButton.onclick = () => {
-          settings.open = true;
-          input.focus();
+        const restoreView = event => ({key: selected?.key, all: visible === all, focus: event.detail === 0});
+        function restoreFocus() {
+          if (restore?.focus && document.activeElement === document.body)
+            (swap.hidden ? retry : swap).focus({preventScroll:true});
+        }
+        retry.onclick = event => updateMap(dayIdx, restoreView(event));
+        swap.onclick = event => {
+          preferStreets = box.dataset.provider === 'amap';
+          try { sessionStorage.setItem(choiceKey, preferStreets ? 'osm' : 'amap'); } catch {}
+          updateMap(dayIdx, restoreView(event));
         };
-        get('.map-key-form').onsubmit = event => {
-          event.preventDefault();
-          const entered = input.value.trim(), key = entered || window.AMAP_KEY;
-          const code = get('[data-map-security]').value.trim();
-          if (!/^[a-f0-9]{32}$/i.test(key) || (code && !/^[a-f0-9]{32}$/i.test(code))) {
-            note.textContent = '请核对高德 Web Key 和 JS 安全密钥。';
-            return;
-          }
-          try {
-            if (entered) localStorage.setItem('amap_web_key', entered);
-            if (code) sessionStorage.setItem('travel_amap_session_js', code);
-            else if (entered) sessionStorage.removeItem('travel_amap_session_js');
-            location.reload();
-          } catch { note.textContent = '浏览器无法保存配置，请检查存储权限。'; }
-        };
-        get('[data-map-forget]').onclick = () => {
-          try {
-            localStorage.removeItem('amap_web_key');
-            sessionStorage.removeItem('travel_amap_session_js');
-            location.reload();
-          } catch { note.textContent = '浏览器无法清除地图配置。'; }
-        };
-        setNavigation(nearby[0]);
+        if (allowSetup) {
+          const note = get('[data-map-notice]'), input = get('#map-key-input');
+          input.placeholder = window.AMAP_KEY ? '本机已配置' : '粘贴高德 Web Key';
+          get('.map-key-form').onsubmit = event => {
+            event.preventDefault();
+            const entered = input.value.trim(), key = entered || window.AMAP_KEY;
+            const code = get('[data-map-security]').value.trim();
+            if (!/^[a-f0-9]{32}$/i.test(key) || (code && !/^[a-f0-9]{32}$/i.test(code))) {
+              note.textContent = '请核对高德 Web Key 和 JS 安全密钥。';
+              return;
+            }
+            try {
+              if (entered) localStorage.setItem('amap_web_key', entered);
+              if (code) sessionStorage.setItem('travel_amap_session_js', code);
+              else if (entered) sessionStorage.removeItem('travel_amap_session_js');
+              sessionStorage.removeItem(choiceKey);
+              location.reload();
+            } catch { note.textContent = '浏览器无法保存配置，请检查存储权限。'; }
+          };
+          get('[data-map-forget]').onclick = () => {
+            try {
+              localStorage.removeItem('amap_web_key');
+              sessionStorage.removeItem('travel_amap_session_js');
+              sessionStorage.removeItem(choiceKey);
+              location.reload();
+            } catch { note.textContent = '浏览器无法清除地图配置。'; }
+          };
+          if (location.hash === '#map-setup') get('.map-settings').open = true;
+        }
+        select(stops.find(stop => stop.key === restore?.key) || null, false);
 
         function listOnly(text) {
           if (!valid()) return;
@@ -363,7 +380,9 @@
           status.textContent = text;
           fit.hidden = true;
           retry.hidden = !all.length || !navigator.onLine;
-          settings.hidden = settingsButton.hidden = !all.length || !navigator.onLine;
+          swap.hidden = !all.length || !navigator.onLine || !window.AMAP_KEY || !preferStreets;
+          swap.textContent = '切换到高德地图';
+          restoreFocus();
         }
 
         const icons = new Map();
@@ -400,13 +419,14 @@
           view = adapter;
           box.dataset.provider = provider;
           canvas.removeAttribute('aria-busy');
-          brand.textContent = provider === 'amap' ? '高德地图' : '街道地图';
-          settings.hidden = false;
-          settingsButton.hidden = provider === 'amap';
+          brand.textContent = provider === 'amap' ? '高德地图' : 'OpenStreetMap';
+          swap.hidden = !window.AMAP_KEY;
+          swap.textContent = provider === 'amap' ? '切换到 OpenStreetMap' : '切换到高德地图';
           fit.hidden = all.length < 2;
           if (selected) view.select(selected, true);
           else view.fit(visible);
           mapStatus();
+          restoreFocus();
         }
 
         function paintSelection(stop) {
@@ -484,7 +504,7 @@
           let receivedTiles = false;
           tiles.on('tileload', () => { receivedTiles = true; });
           tiles.on('load', () => {
-            if (!receivedTiles) listOnly('街道底图暂不可用。可查看站点和时间线，或用高德打开所选站。');
+            if (!receivedTiles) listOnly('OpenStreetMap 底图暂不可用。');
           });
           tiles.addTo(leaflet);
           const points = new Map(all.map(stop => [stop, streetCoords(stop.coords)]));
@@ -517,21 +537,20 @@
         async function loadMap() {
           if (!all.length) { listOnly('当天暂无可定位的坐标。点时间可查看行程。'); return; }
           if (!navigator.onLine) { listOnly('当前离线。点时间可查看行程，联网后可查看地图。'); return; }
-          settings.hidden = false;
           status.textContent = '地图加载中…';
           canvas.hidden = false;
           canvas.setAttribute('aria-busy', 'true');
-          if (window.AMAP_KEY) {
+          if (window.AMAP_KEY && !preferStreets) {
             try { await mountAmap(); return; }
             catch {
               if (!valid()) return;
               disposeMap();
               canvas.replaceChildren();
-              status.textContent = '高德暂不可用，正在加载街道地图…';
+              status.textContent = '正在加载 OpenStreetMap…';
             }
           }
           try { await mountStreets(); }
-          catch { listOnly('在线地图暂不可用。可查看站点和时间线，或用高德打开所选站。'); }
+          catch { listOnly('在线地图暂不可用。'); }
         }
         loadMap();
       }

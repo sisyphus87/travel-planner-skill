@@ -186,17 +186,18 @@ function weatherClient(q,a,clock=Date.now) {
     cache.set(k,next)
     return next.promise
   }
-  async function lookup(p,date,offset,{brief=false,force=false}) {
+  async function lookup(p,date,offset,{includeCurrent=false,force=false}) {
+    const wantNow=offset===0 || includeCurrent
     const id=p.center.join(',')
     const Q=mode=>get(mode,id,()=>q(mode,p),force)
-    const area=p.adcode || offset>3 ? null : get('area',id,()=>a('area',id),force)
+    const area=p.adcode || (offset>3 && !wantNow) ? null : get('area',id,()=>a('area',id),force)
     const A=async mode=>{
       const code=p.adcode || (await area)?.data
       return code ? get(mode,code,()=>a(mode,code),force) : {}
     }
     const [daily,now,hours,rain,warning,forecast,live]=await Promise.all([
-      Q('daily'),offset===0?Q('now'):{},!brief&&offset<=1?Q('hourly'):{},!brief&&offset===0?Q('rain'):{},
-      offset<=1?Q('alert'):{},offset<=3?A('all'):{},offset===0?A('base'):{}
+      offset<10?Q('daily'):{},wantNow?Q('now'):{},offset<=1?Q('hourly'):{},offset===0?Q('rain'):{},
+      offset<=1?Q('alert'):{},offset<=3?A('all'):{},wantNow?A('base'):{}
     ])
     const day=daily.data?.days.find(r=>typeof r?.forecastStartTime==='string' && r.forecastStartTime.slice(0,10)===date &&
       hasText(r.daytime?.condition?.text) && temp(r.temperatureMin)!=null && temp(r.temperatureMax)!=null)
@@ -235,15 +236,16 @@ function weatherClient(q,a,clock=Date.now) {
     }
     result.missing=[!qday&&'和风逐日',offset<=3&&!ad&&'高德预报',offset<=1&&alerts===null&&'官方预警',
         offset<=1&&alertsIncomplete&&'官方预警不完整',
-        !brief&&offset<=1&&!hourly.length&&'逐小时',offset===0&&!result.now&&'和风实况',offset===0&&!result.amapNow&&'高德实况',
-        !brief&&offset===0&&!result.rain&&'短时降水'].filter(Boolean)
+        offset<=1&&!hourly.length&&'逐小时',offset===0&&!result.now&&'和风实况',offset===0&&!result.amapNow&&'高德实况',
+        offset===0&&!result.rain&&'短时降水'].filter(Boolean)
     return result
   }
   return async (day,options={})=>{
     const today=chinaDate(clock())
     const offset=(Date.parse(day.date)-Date.parse(today))/86400000
     const state=offset<0?'past':offset>9?'later':'available'
-    const points=state==='available'?await Promise.all(day.weather_points.map(p=>lookup(p,day.date,offset,options))):[]
+    const lookupPoints=state==='available' || (state==='later' && options.includeCurrent)
+    const points=lookupPoints?await Promise.all(day.weather_points.map(p=>lookup(p,day.date,offset,options))):[]
     return {day:day.day,date:day.date,weather_id:day.weather_id,today,state,points,checkedAt:new Date(clock()).toISOString()}
   }
 }

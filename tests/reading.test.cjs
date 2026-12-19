@@ -62,7 +62,7 @@ test('reviewed reading on mobile, desktop and script-free pages',async t=>{
       const entry=page.locator('#day-panel [data-reading]')
       assert.equal(await entry.count(),1)
       assert.equal(await entry.locator('.x-count').count(),0)
-      assert.equal(await page.locator('[data-slot-id="d2-p1"] .poi-actions a').count(),0)
+      assert.equal(await page.locator('[data-slot-id="d2-p1"] .poi-actions').count(),0)
       assert.equal(await page.locator('[data-slot-id="d2-p3"] .meal-leg').count(),1)
       await page.locator('[data-map-stop="1"]').click()
       assert.equal(await page.locator('[data-map-go]').getAttribute('href'),null)
