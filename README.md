@@ -13,7 +13,7 @@
 | 时间有限，路线只能二选一 | 比较看点、转场和体力成本，选好方向再排日程 | [路线取舍](planning-guide.md#choices) |
 | 选住区、挑酒店 | 按每日首末站比较通勤，列分店、可比总价和住客负评，待选项目进入行前准备 | [选店](references/hotel-planning.md) |
 | 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
-| 徒步、爬山和穿越 | 起步站看当天路线图，可断网查看。遇到匹配的两步路路书，附原文和推荐理由 | [徒步图与轨迹](references/hiking.md) |
+| 徒步、爬山和穿越 | 起步站看实走概绘、步行规划或景点方位，断网可读。无依据不连线。两步路选读附推荐理由，遇验证停查并弹窗 | [徒步图与轨迹](references/hiking.md) |
 | 要不要自驾、在哪里取还车 | 按门到门耗时、驾驶负担和接驳比较全程租、分段租与不租车，选定后写入时间线和导航 | [租车网点与接驳](references/rental.md) |
 | 找顺路餐厅、逛本地美食 | 每日餐次保留主店和备选，另按城市、类别和当天沿线查店 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |

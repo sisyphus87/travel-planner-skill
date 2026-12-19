@@ -2,13 +2,15 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from build_guide import render
-from hiking import check_hike, hike_html
+from build_guide import build, render
+from hiking import check_hike, hike_html, route_maps
 from publish_pages import check_pair
 from trip_bundle import validate_bundle
 from validate import check_v0, check_v12
@@ -46,12 +48,67 @@ class Hiking(unittest.TestCase):
         for mode in ("环线", "穿越", "往返"):
             self.h.update(mode=mode,stops=[str(i) for i in range(12)])
             html = hike_html(self.poi, online=True)
-            self.assertIn("节点示意",html)
+            self.assertIn("路线图待核",html)
+            self.assertNotIn("<svg",html)
             self.assertNotIn("两步路",html)
             self.assertNotIn("北向上",html)
             self.assertEqual(html.count("<li>"),12)
         self.h.update(mode="环线",track=self.line+[self.line[0]],marks=[0,2,4],stops=["甲","乙","丙"])
         self.assertIn("沿环线",hike_html(self.poi,online=False))
+
+    def sketch(self):
+        return dict(source="演示 & 测试", mode=self.h["mode"], basis=self.h["basis"],
+                    stops=self.h["stops"], pins=[[0,90],[42,55],[63,0]],
+                    lines=[["walk",[[0,90],[18,62],[42,55],[35,20],[63,0]]]],
+                    labels={"1":"起点"}, offsets={"2":[12,-9]})
+
+    def test_private_sketch_build_online_offline_and_no_script(self):
+        sketch = self.sketch()
+        sketch["lines"] += [["compare",[[0,90],[9,89],[42,55]]],["spur",[[42,55],[99,82]]]]
+        sketch.update(legend="橙色原路返回，虚线仅对照", ret="到溪桥折返")
+        self.plan.update(hike_evidence={"terrain":{"maps":{"林间步道":sketch}}, "raw":"PRIVATE-MAP"})
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"trip.json"
+            for suffix, data in ((".json",self.trip),(".prep.json",self.prep),(".plan.json",self.plan)):
+                path.with_suffix(suffix).write_text(json.dumps(data),encoding="utf-8")
+            with patch("build_guide.browser_check"):
+                outputs = build(path, local_only=True)
+            page, flat = [f.read_text(encoding="utf-8") for f in outputs[:2]]
+            check_pair(page,flat)
+            # Live card, saved snapshot template and no-script fallback.
+            for markup, copies in ((page,3),(flat,1)):
+                self.assertEqual(markup.count('data-leg="walk"'),copies)
+                for item in ("实走图概绘","演示 &amp; 测试",sketch["legend"],sketch["ret"],
+                             'data-leg="spur"', 'stroke-dasharray="4 5"'):
+                    self.assertIn(item,markup)
+                for item in ("PRIVATE-MAP","hike_evidence","路线图待核",'"pins":'):
+                    self.assertNotIn(item,markup)
+        self.assertIn("路线图待核",hike_html(self.poi,online=False))
+
+    def test_map_points_do_not_form_a_route_and_track_takes_priority(self):
+        sketch = self.sketch()
+        sketch["lines"][0][0] = "plan"
+        with route_maps({self.h["title"]:sketch}):
+            self.assertIn("步行规划",hike_html(self.poi,online=True))
+            sketch["lines"] = []
+            html = hike_html(self.poi,online=False)
+            self.assertIn("景点方位",html)
+            self.assertNotIn("data-leg",html)
+            self.assertEqual(html.count("<g "),3)
+            self.h.update(track=self.line,marks=[0,1,4])
+            self.assertIn("轨迹简图",hike_html(self.poi,online=True))
+
+    def test_mismatch_unsafe_sketch_or_unverified_connectors_block_build(self):
+        m = self.sketch()
+        for changes in (dict(mode="环线"),dict(stops=self.h["stops"][::-1]),dict(basis="别的路线"),
+                        dict(source="<script>"),dict(labels={"1":"<svg>"}),dict(ret="cookie=private"),
+                        dict(key="错误"),dict(offsets={"0":[2,3]}),dict(lines=[["plan",m["pins"]]]),
+                        dict(pins=m["pins"][:-1]),dict(pins=[[0,90],[42,55],[float("nan"),0]]),
+                        dict(lines=[["compare",m["pins"]]]),dict(raw="private"),
+                        dict(lines=m["lines"]+[["spur",[[0,90],[4,5]]]])):
+            with self.subTest(changes=changes), route_maps({"林间步道":dict(m,**changes)}):
+                with self.assertRaises(ValueError):
+                    hike_html(self.poi,online=True)
 
     def test_missing_or_unsafe_variant_does_not_ship(self):
         self.poi.pop("hike")

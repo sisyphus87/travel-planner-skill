@@ -78,10 +78,18 @@ function inspect({days, retired, staticPage}) {
         const {title, mode, stops, basis, bulu, track} = p.hike
         const labels = all('ol li', hike)
         const refs = all('a', hike)
-        if (!visible(hike.querySelector('svg path')) || !contains(hike,title) || !contains(hike,mode) ||
-            !contains(hike,basis) || !contains(hike,track ? '轨迹简图' : '节点示意') ||
+        const drawing = hike.querySelector('svg')
+        const pins = all('svg g',hike)
+        const expected = p.expectedDrawing
+        if (!contains(hike,title) || !contains(hike,mode) || !contains(hike,basis) ||
             labels.length !== stops.length || stops.some((s,i) => !contains(labels[i],s)) ||
-            all('svg g',hike).length !== stops.length) fail('徒步路线、依据或节点顺序错误')
+            (drawing ? (!visible(drawing) || !contains(hike,'北向上') || pins.length !== stops.length ||
+              pins.some((pin,i) => clean(pin.textContent) !== String(i+1)) ||
+              (track && !contains(hike,'轨迹简图')) ||
+              (expected && (!contains(drawing,expected.source) || !contains(hike,expected.caption) ||
+                !contains(hike,expected.legend) || !contains(hike,expected.ret)))) :
+              (track || expected || !contains(hike,'路线图待核'))))
+          fail('徒步路线、依据或节点顺序错误')
         if (refs.length !== Number(Boolean(bulu && !staticPage)) || (bulu &&
             (!contains(hike,bulu.title) || !contains(hike,bulu.reason) ||
             (!staticPage && refs[0]?.getAttribute('href') !== bulu.url)))) fail('两步路推荐与当前路线不符')
@@ -233,7 +241,16 @@ async function run() {
     })
   }))
   const plan = tripPath.replace(/\.json$/,'.plan.json')
-  const retired = existsSync(plan) ? JSON.parse(readFileSync(plan,'utf8')).retired_names || [] : []
+  const work = existsSync(plan) ? JSON.parse(readFileSync(plan,'utf8')) : {}
+  const retired = work.retired_names || []
+  const maps = work.hike_evidence?.terrain?.maps || {}
+  for (const day of options) for (const poi of day.pois) {
+    if (!poi.hike || poi.hike.track) continue
+    const title = poi.hike.title
+    const m = maps[title] || maps[title.split(' · ').at(-1)]
+    if (m) poi.expectedDrawing = {source:m.source, legend:m.legend, ret:m.ret,
+      caption:!m.lines.length ? '景点方位' : m.lines.some(([kind])=>kind==='plan') ? '步行规划' : '概绘'}
+  }
   const browser = await chromium.launch({executablePath,headless:true})
   let lowest = Infinity
   const errors = new Set()

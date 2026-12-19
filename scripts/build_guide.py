@@ -12,6 +12,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from hiking import route_maps
 from check_plan import guard, verify_outputs
 from render_html import inject_trip_data
 import publish_pages as pages
@@ -23,15 +24,16 @@ from trip_bundle import other_routes, render_preparation, validate_bundle
 SCRIPTS = Path(__file__).resolve().parent
 
 
-def render(trip, design=None, *, markdown=True, prep=None, prepare_name="prepare.html"):
+def render(trip, design=None, *, markdown=True, prep=None, prepare_name="prepare.html", maps=None):
     """Keep the original in-memory (text, page, flat) API for custom renderers."""
     template = (ASSETS/"template.html").read_text(encoding="utf-8")
-    html = inject_trip_data(template, trip, design, prep=prep, prepare_name=prepare_name)
-    md = None
-    if markdown:
-        from render_markdown import render_trip_markdown
-        md = render_trip_markdown(trip)
-    offline = render_offline(trip, design)
+    with route_maps({} if maps is None else maps):
+        html = inject_trip_data(template, trip, design, prep=prep, prepare_name=prepare_name)
+        md = None
+        if markdown:
+            from render_markdown import render_trip_markdown
+            md = render_trip_markdown(trip)
+        offline = render_offline(trip, design)
     errors = verify_outputs(trip, html, md)
     if errors:
         raise ValueError("，".join(errors))
@@ -123,11 +125,20 @@ def build(path, *, as_of=None, manual_qa=False, markdown=False, local_only=False
             inputs.append(image)
     snapshot = [p.read_bytes() if p.exists() else None for p in inputs]
     trip = json.loads(snapshot[0])
+    work = json.loads(snapshot[1])
+    # Older private plans sometimes keep a free-form evidence list.
+    evidence = work.get("hike_evidence")
+    terrain = evidence.get("terrain") if isinstance(evidence, dict) else None
+    maps = terrain.get("maps", {}) if isinstance(terrain, dict) else {}
+    if not isinstance(maps, dict):
+        raise ValueError("徒步图索引须按路线名组织")
+    if maps and (not trip.get("trip_id") or trip.get("trip_id") != work.get("trip_id")):
+        raise ValueError("徒步图资料与当前行程不匹配")
     prep = json.loads(snapshot[3]) if snapshot[3] is not None else None
     if prep is not None or trip.get("edition"):
         if not prep:
             raise ValueError("初版和终版均需同名 .prep.json")
-        validate_bundle(trip, prep, json.loads(snapshot[1]))
+        validate_bundle(trip, prep, work)
     duration = str(trip.get("n_days", "")).strip()
     day_count = re.search(r"(\d+)\s*[天日]", duration) or re.fullmatch(r"(\d+)", duration)
     if day_count and int(day_count[1]) != len(trip["days"]):
@@ -162,7 +173,7 @@ def build(path, *, as_of=None, manual_qa=False, markdown=False, local_only=False
     contents = preview.load(path, key, len(outputs)) if key else None
     reused = contents is not None
     if not reused:
-        md, page, offline = render(trip, design_path, markdown=markdown, prep=prep, prepare_name=prep_names[0])
+        md, page, offline = render(trip, design_path, markdown=markdown, prep=prep, prepare_name=prep_names[0], maps=maps)
         contents = [page, offline]
         if prep:
             contents.extend(render_preparation(trip, prep, design_path, path.with_suffix(".html").name))
@@ -204,7 +215,7 @@ def build(path, *, as_of=None, manual_qa=False, markdown=False, local_only=False
             return outputs
         public = pages.redact(trip)
         if public != trip:
-            _, page, offline = render(public, design_path, markdown=False, prep=prep, prepare_name=prep_names[0])
+            _, page, offline = render(public, design_path, markdown=False, prep=prep, prepare_name=prep_names[0], maps=maps)
             with TemporaryDirectory(prefix="guide-public-") as tmp:
                 folder = Path(tmp)
                 for name, text in (("public.json", json.dumps(public)), ("index.html", page),

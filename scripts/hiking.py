@@ -1,7 +1,14 @@
 """Render one self-contained hiking figure at the start of a walking leg."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from html import escape
 import math
 import re
+
+if __package__:
+    from . import terrain
+else:
+    import terrain
 
 # Only canonical public track pages, including single/double escaped base64.
 TRACK_URL = re.compile(r"https://(?:www\.)?2bulu\.com/track/t-(?:[A-Za-z0-9_+=-]|%(?:25)?(?:2[BbFf]|3[Dd]))+\.htm")
@@ -43,7 +50,7 @@ def check_hike(poi):
         return
     line, marks = h.get("track"), h.get("marks")
     if not isinstance(line, list) or not 5 <= len(line) <= 1000:
-        raise ValueError("实走轨迹需提供 5–1000 个公开轨迹点；缺轨迹请只用节点图")
+        raise ValueError("实走轨迹需提供 5–1000 个公开轨迹点；缺轨迹请只列节点")
     for point in line:
         if not (isinstance(point, list) and len(point) == 2 and
                 all(type(v) in (int, float) for v in point) and 73 <= point[0] <= 136 and 3 <= point[1] <= 54):
@@ -87,52 +94,28 @@ def _pins(points):
 
 def _direction(line, pins):
     """Point along the line without covering a labelled junction."""
+    # Even dense polylines with sub-pixel legs need a visible direction.
     for a, b in sorted(zip(line, line[1:]), key=lambda pair: math.dist(*pair), reverse=True):
-        if math.dist(a, b) < 15:
+        if math.dist(a, b) < 0.5:
             break
         x, y = (a[0]+b[0])/2, (a[1]+b[1])/2
         if all(math.dist((x,y), pin) > 21 for pin in pins):
             angle = math.degrees(math.atan2(b[1]-a[1], b[0]-a[0]))
             return (f'<path transform="translate({x:.2f} {y:.2f}) rotate({angle:.2f})" '
-                    'd="M-5 -6L5 0L-5 6Z" fill="#135744"/>')
+                    'd="M-4 -5L3 0L-4 5" fill="none" stroke="#135744" stroke-width="3" '
+                    'stroke-linejoin="round"/>')
     return ""
 
 
 def _diagram(h):
     count = len(h["stops"])
     loop = h["mode"] == "环线"
-    if "track" in h:
-        line = _project(h["track"])
-        stops = [line[i] for i in h["marks"]]
-        height = 192
-        path = "M" + " L".join(f"{x:.2f} {y:.2f}" for x,y in line)
-        extra = '<path fill="#264f47" d="M300 28l-6 10 6-3 6 3z"/><text x="300" y="17">北</text>'
-    else:
-        # Transit-style diagrams deliberately carry no geographic features.
-        extra = ""
-        if loop:
-            height = 170
-            stops = [(160-126*math.cos(i*math.tau/count),85-60*math.sin(i*math.tau/count))
-                     for i in range(count)]
-            path = "M34 85a126 60 0 1 1 252 0a126 60 0 1 1 -252 0"
-            angle = math.pi/count
-            dx, dy = 126*math.sin(angle), -60*math.cos(angle)
-            x, y = 160-126*math.cos(angle),85-60*math.sin(angle)
-            line = [(x-dx,y-dy), (x+dx,y+dy)]
-        else:
-            cols = count if count <= 6 else math.ceil(count/2)
-            rows = math.ceil(count/cols)
-            height = 44 + 45*(rows-1) + (28 if h["mode"] == "往返" else 0)
-            stops = [(26+268*(i if i<cols else 2*cols-i-1)/(cols-1),22+45*(i//cols))
-                     for i in range(count)]
-            line = stops
-            path = "M" + " L".join(f"{x:.2f} {y:.2f}" for x,y in stops)
-            if h["mode"] == "往返":
-                x,y = stops[-1]
-                back = "V46 H26" if rows == 1 else "V91 H308 V46 H26"
-                extra = (f'<path d="M{x:.2f} {y} {back} V37" stroke="#954422" stroke-width="2" '
-                         'stroke-dasharray="4 3" fill="none"/><path fill="#954422" d="M21 41l5-8 5 8z"/>')
-    pins = _pins(stops) if "track" in h else stops
+    line = _project(h["track"])
+    stops = [line[i] for i in h["marks"]]
+    height = 192
+    path = "M" + " L".join(f"{x:.2f} {y:.2f}" for x,y in line)
+    extra = '<path fill="#264f47" d="M300 28l-6 10 6-3 6 3z"/><text x="300" y="17">北</text>'
+    pins = _pins(stops)
     svg = [f'<svg viewBox="0 0 320 {height}" role="img" aria-label="{escape(h["title"])} · {h["mode"]}" '
            'text-anchor="middle" font-size="15" font-weight="700" fill="#264f47">',
            f'<path d="{path}" fill="none" stroke="#166451" stroke-width="3.5" '
@@ -148,12 +131,43 @@ def _diagram(h):
     return "".join(svg) + "</svg>"
 
 
+# Keep custom renderer signatures stable and isolate consecutive and nested builds.
+_maps = ContextVar("hiking_maps", default={})
+
+
+@contextmanager
+def route_maps(maps):
+    if not isinstance(maps, dict):
+        raise ValueError("徒步图索引须按路线名组织")
+    token = _maps.set(maps)
+    try:
+        yield
+    finally:
+        _maps.reset(token)
+
+
+def _graphic(h):
+    if "track" in h:
+        return _diagram(h), "轨迹简图 · 北向上", RETURN[h["mode"]]
+    maps = _maps.get()
+    title = h["title"]
+    key = title if title in maps else title.split(" · ")[-1]
+    if key not in maps:
+        return "", "路线图待核 · 仅列途经点", RETURN[h["mode"]]
+    m = maps[key]
+    caption = terrain.validate(m, h, _text)
+    if m.get("key", key) != key:
+        raise ValueError("徒步图索引与路线名不一致")
+    legend = escape(m["legend"])+"<br>" if m.get("legend") else ""
+    return terrain.diagram(m, _direction), legend+caption+" · 北向上", m.get("ret") or RETURN[h["mode"]]
+
+
 def hike_html(poi, *, online):
     check_hike(poi)
     if "hike" not in poi:
         return ""
     h = poi["hike"]
-    caption = "轨迹简图 · 北向上" if "track" in h else "节点示意 · 不按比例"
+    graphic, caption, back = _graphic(h)
     stops = "".join(f'<li><span>{n}</span>{escape(s)}</li>' for n,s in enumerate(h["stops"],1))
     ref = ""
     if "bulu" in h:
@@ -163,6 +177,6 @@ def hike_html(poi, *, online):
                  if online else f'<strong>{title}</strong>')
         ref = f'<div class="hike-ref">{label}<div>{escape(r["reason"])}</div></div>'
     return (f'<figure class="hike"><figcaption>徒步路线 · {h["mode"]}<strong>{escape(h["title"])}</strong></figcaption>'
-            f'<div class="hike-body"><div>{_diagram(h)}<small>{caption} · 不作导航</small></div>'
-            f'<ol>{stops}</ol></div><div class="hike-return">{RETURN[h["mode"]]}</div>'
+            f'<div class="hike-body"><div>{graphic}<small>{caption} · 不作导航</small></div>'
+            f'<ol>{stops}</ol></div><div class="hike-return">{escape(back)}</div>'
             f'<div class="hike-basis">{escape(h["basis"])}</div>{ref}</figure>')
