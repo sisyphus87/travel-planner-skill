@@ -57,6 +57,83 @@ class Bundle(unittest.TestCase):
         self.save()
         return build(self.path, local_only=True, manual_qa=True, as_of="2026-08-24")
 
+    def test_unanswered_questions_respect_conditions_chosen_route_and_optional_feedback(self):
+        self.prep["questions"] += [
+            dict(id="train",title="可乘早班吗",detail="影响出发",required=True,when={"route":["A"]}),
+            dict(id="bike",title="骑行时长",detail="确认体力",required=True,when={"route":["B"]})]
+        payload=handoff(self.prep)
+        payload["answers"].pop()
+        payload["answers"][1]["text"]="   "
+        check=review(self.trip,self.prep,payload)
+        self.assertEqual(check["unanswered"],["choice","train"])
+        self.assertEqual(check["pending_questions"],["train"])
+        payload["answers"][1]["text"]="可以"
+        self.assertFalse(review(self.trip,self.prep,payload)["pending_questions"])
+        payload["records"][-2].update(choice="B",status="selected",selected_title="分组走山")
+        payload["records"][-1]["active"]=False
+        payload["answers"][1]=dict(id="bike",title="骑行时长",text="")
+        self.assertEqual(review(self.trip,self.prep,payload)["pending_questions"],["bike"])
+        self.prep["questions"][1]["required"]="true"
+        with self.assertRaises(ValueError):
+            validate_bundle(self.trip,self.prep,self.plan)
+
+    def test_new_real_project_does_not_silently_skip_evidence_if_scope_omitted(self):
+        self.trip.pop("example")
+        for g in self.prep["groups"]:
+            for option in g["options"]:
+                for key in ("low", "high", "source"):
+                    option.pop(key,None)
+        self.save()
+        page=self.path.with_suffix(".html")
+        page.write_text('window.tripData={"trip_id":"another"}')
+        with self.assertRaisesRegex(ValueError,"实查摘要"):
+            build(self.path,local_only=True,manual_qa=True)
+        self.assertIn("another",page.read_text())
+        page.write_text("window.tripData="+json.dumps(self.trip))
+        self.assertEqual(len(build(self.path,local_only=True,manual_qa=True)),4)
+        self.plan["research_scope"]="full"
+        self.save()
+        with self.assertRaisesRegex(ValueError,"实查摘要"):
+            build(self.path,local_only=True,manual_qa=True)
+
+    def test_only_current_required_questions_block_final(self):
+        self.trip["edition"]="final"
+        question=self.prep["questions"][0]
+        question.update(required=True,when={"route":["B"]})
+        validate_bundle(self.trip,self.prep,self.plan)
+        question["when"]={"route":["A"]}
+        with self.assertRaisesRegex(ValueError,"关键问题"):
+            validate_bundle(self.trip,self.prep,self.plan)
+
+    def test_full_planning_requires_matching_sources_and_private_evidence(self):
+        from validate import check_v0
+        checks=dict(amap_points="已核出入口",amap_route="甲到乙步行时长已核",
+                    xhs_post="原帖核对范围",xhs_comments="核对评论更新")
+        self.plan.update(research_scope="full",core_checks=checks)
+        with self.assertRaisesRegex(ValueError,"来源"):
+            validate_bundle(self.trip,self.prep,self.plan)
+        source=read(ROOT/"examples/chengdu-2026-09-18.json")
+        self.trip["source_coverage"]=deepcopy(source["source_coverage"])
+        validate_bundle(self.trip,self.prep,self.plan)
+        for key in checks:
+            with self.assertRaisesRegex(ValueError,key):
+                validate_bundle(self.trip,self.prep,dict(self.plan,core_checks=dict(checks,**{key:" "})))
+        for row in self.trip["source_coverage"]:
+            if row["platform"] not in ("amap","xiaohongshu"):
+                continue
+            row["status"]="unavailable"
+            with self.assertRaisesRegex(ValueError,"来源"):
+                validate_bundle(self.trip,self.prep,self.plan)
+            row["status"]="used"
+        for key in ("limited","rebuild"):
+            validate_bundle(self.trip,self.prep,dict(self.plan,research_scope=key,scope_reason="仅改外观"))
+            with self.assertRaisesRegex(ValueError,"原因"):
+                validate_bundle(self.trip,self.prep,dict(self.plan,research_scope=key))
+        next(r for r in source["source_coverage"] if r["platform"]=="amap").update(status="unavailable",note="未核")
+        self.assertIn("实查记录冲突",str(check_v0(source)))
+        with self.assertRaises(ValueError):
+            public_only({"core_checks":checks})
+
     def test_complete_initial_private_plan_excluded_and_all_variants_visible_offline(self):
         branch = self.trip["days"][1]["variants"][0]
         branch["references"] = [{"title":"旧版日末参考","url":"https://example.org/old-branch"}]

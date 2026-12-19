@@ -166,10 +166,51 @@ class SharedMacTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 xhs.ensure({"active": {"version": ver, "binding_sha": "old"}})
 
+    def test_status_reports_busy_immediately_and_does_not_consume_lock(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs,"HOME",Path(tmp)), \
+             patch.object(xhs,"arch",return_value="amd64"),patch.object(xhs.os,"umask"), \
+             patch.object(xhs,"ensure") as ensure, patch.object(xhs,"rpc") as rpc:
+            marker=Path(tmp)/"service.lock"
+            with marker.open("w+") as lock:
+                xhs.fcntl.flock(lock,xhs.fcntl.LOCK_EX)
+                for content,phase in [("","other"),("login","login")]:
+                    lock.write(content)
+                    lock.flush()
+                    for args in (["status"],["preflight"],["call","check_login_status"]):
+                        with patch.object(sys,"argv",["xhs.py",*args]):
+                            self.assertEqual(xhs.main(),{"action":"busy","operation":phase})
+                    self.assertEqual(marker.read_text(),content)
+            with patch.object(sys,"argv",["xhs.py","status"]):
+                self.assertEqual(xhs.main()["action"],"setup_required")
+            self.assertEqual(marker.read_text(),"")
+            ensure.assert_not_called()
+            rpc.assert_not_called()
+
+    def test_window_without_running_login_keeps_profile_lock_and_stops(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs,"HOME",Path(tmp)), \
+             patch.object(xhs,"arch",return_value="amd64"), patch.object(xhs.os,"umask"), \
+             patch.object(xhs,"ensure",side_effect=xhs.ProfileBusy()),patch.object(sys,"argv",["xhs.py","status"]):
+            xhs.write(Path(tmp)/"state.json",{"token":"test"})
+            self.assertEqual(xhs.main(),{"action":"busy","operation":"window"})
+
+    def test_failed_login_clears_only_operation_marker(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(xhs,"HOME",Path(tmp)), \
+             patch.object(xhs,"arch",return_value="amd64"),patch.object(xhs.os,"umask"), \
+             patch.object(sys,"argv",["xhs.py","login"]):
+            lock=Path(tmp)/"service.lock"
+            xhs.write(Path(tmp)/"state.json",{"token":"test"})
+            def fail(state):
+                self.assertEqual(lock.read_text(),"login")
+                raise RuntimeError("test stop")
+            with patch.object(xhs,"login",side_effect=fail), self.assertRaisesRegex(RuntimeError,"test stop"):
+                xhs.main()
+            self.assertEqual(lock.read_text(),"")
+
     def test_smoke_isolated_from_real_profile(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(xhs, "HOME", Path(tmp)), \
              patch.object(xhs.sp, "Popen") as popen, patch.object(xhs, "probe"), \
-             patch.dict(xhs.os.environ, XHS_PROFILE_DIR="/other", XHS_EXPECTED_NUMBER="other"):
+             patch.dict(xhs.os.environ, XHS_PROFILE_DIR="/other", XHS_EXPECTED_NUMBER="other",
+                        GH_TOKEN="secret", TRIPAI_API_KEY="secret", MCP_AMAP_API_KEY="secret"):
             popen.return_value.poll.return_value = None
             path = Path(tmp)/"bound-account"
             path.write_text("expected")
@@ -178,6 +219,7 @@ class SharedMacTests(unittest.TestCase):
                 xhs.start(Path("/fake"), b.BASE+"-intel.3", 0, "key", cwd)
                 args = popen.call_args
                 self.assertIn("-headless=true", args.args[0])
+                self.assertFalse({"GH_TOKEN","TRIPAI_API_KEY","MCP_AMAP_API_KEY"} & args.kwargs["env"].keys())
                 self.assertEqual(args.kwargs["env"]["XHS_PROFILE_DIR"], str(cwd/"chrome-profile"))
                 self.assertEqual(args.kwargs["env"]["XHS_EXPECTED_NUMBER"], name)
 

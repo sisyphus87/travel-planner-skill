@@ -33,6 +33,8 @@ function manifest(trip) {
   })}
 }
 function privateRead(file) {
+  if (fs.lstatSync(HOME).isSymbolicLink() || fs.lstatSync(path.dirname(file)).isSymbolicLink())
+    throw Error('凭据路径异常')
   const st=fs.lstatSync(file)
   if (!st.isFile() || st.uid!==process.getuid() || (st.mode & 0o077)) throw Error('凭据权限异常')
   return fs.readFileSync(file,'utf8')
@@ -101,24 +103,47 @@ function transfer(url,token) {
     req.on('close',()=>clearTimeout(timeout))
     req.on('error',e=>{
       clearTimeout(timeout)
+      if (e.message==='天气请求超时' || e.code==='ETIMEDOUT') return reject(Error('天气请求超时'))
       reject(Object.assign(Error('网络异常'),{preconnect:!connected &&
         ['ECONNRESET','ETIMEDOUT','EAI_AGAIN','ECONNREFUSED'].includes(e.code)}))
     })
   })
 }
 async function qweather(mode,point) {
-  const {host,token}=qauth()
+  let auth
+  try { auth=qauth() } catch { throw Error('配置不可用') }
+  const {host,token}=auth
   const d=await request('https://'+host+qpath(mode,point),token)
-  if (d.error || (mode==='rain' && String(d.code)!=='200')) throw Error('和风不可用')
+  if (!d || typeof d!=='object') throw Error('响应异常')
+  if (d.error || (d.code!=null && String(d.code)!=='200')) {
+    const code=String(d.error?.status ?? d.status ?? d.code)
+    throw Error(['401','403','429'].includes(code)?'HTTP '+code:'和风不可用')
+  }
+  if (mode==='rain' && String(d.code)!=='200') throw Error('响应异常')
   return d
 }
+function amapKey(read=()=>privateRead(path.join(HOME,'config')),env=process.env) {
+  let data=''
+  try { data=read() } catch (e) { if (e.code!=='ENOENT') throw Error('配置不可用') }
+  const cfg=Object.fromEntries(data.split(/\r?\n/).filter(s=>s.includes('=') && !s.startsWith('#'))
+    .map(s=>[s.slice(0,s.indexOf('=')),s.slice(s.indexOf('=')+1)]))
+  return [env.AMAP_MCP_KEY,env.MCP_AMAP_API_KEY,cfg.AMAP_MCP_KEY,cfg.MCP_AMAP_API_KEY]
+    .find(hasText)?.trim()
+}
 async function amap(mode,id) {
-  const key=process.env.AMAP_MCP_KEY || privateRead(path.join(HOME,'config')).match(/^AMAP_MCP_KEY=(.+)$/m)?.[1].trim()
-  if (!key) throw Error('缺少高德配置')
+  const key=amapKey()
+  if (!key) throw Error('配置不可用')
   const route=mode==='area' ? 'geocode/regeo?location='+id+'&extensions=base' :
     'weather/weatherInfo?city='+id+'&extensions='+mode
   const d=await request('https://restapi.amap.com/v3/'+route+'&key='+encodeURIComponent(key))
-  if (d.status!=='1') throw Error('高德不可用')
+  if (!d || typeof d!=='object' || !d.status) throw Error('响应异常')
+  if (d.status!=='1') {
+    const code=String(d.infocode)
+    if (code==='10001') throw Error('HTTP 401')
+    if (['10002','10005','10006','10007','10009','10012'].includes(code)) throw Error('HTTP 403')
+    if (['10003','10004','10010','10014','10019','10020','10021'].includes(code)) throw Error('HTTP 429')
+    throw Error('高德不可用')
+  }
   if (mode==='area') {
     const code=d.regeocode?.addressComponent?.adcode
     if (!/^\d{6}$/.test(code)) throw Error('区划未知')
@@ -170,7 +195,7 @@ const validResponse = {
   base:data=>hasText(data?.weather) && amapTemp(data.temperature) && Number.isFinite(timestamp(amapTime(data.reporttime))),
   area:data=>typeof data==='string' && /^\d{6}$/.test(data),
 }
-function weatherClient(q,a,clock=Date.now) {
+function weatherClient(q,a,clock=Date.now,explain) {
   // Fixed manifest bounds cache growth. Collapse concurrent requests and cache errors briefly.
   const cache=new Map()
   function get(mode,key,call,force=false) {
@@ -182,7 +207,10 @@ function weatherClient(q,a,clock=Date.now) {
       if (!validResponse[mode](data)) throw Error('天气响应缺少必要字段')
       return {data,at:new Date(now).toISOString()}
     })
-      .catch(()=>{next.until=now+60000;return {data:null,at:null}})
+      .catch(error=>{
+        next.until=now+60000
+        return {data:null,at:null,failure:explain?.(error)}
+      })
     cache.set(k,next)
     return next.promise
   }
@@ -234,6 +262,11 @@ function weatherClient(q,a,clock=Date.now) {
       alertAttribution:attribution(warning.data),
       sources:{daily:daily.at,amap:forecast.at,hourly:hours.at},
     }
+    if (explain) {
+      const responses={daily,now,hourly:hours,rain,alert:warning,all:forecast,base:live,area:await area}
+      result.failures=Object.fromEntries(Object.entries(responses).filter(([,v])=>v?.failure)
+        .map(([mode,v])=>[mode,v.failure]))
+    }
     result.missing=[!qday&&'和风逐日',offset<=3&&!ad&&'高德预报',offset<=1&&alerts===null&&'官方预警',
         offset<=1&&alertsIncomplete&&'官方预警不完整',
         offset<=1&&!hourly.length&&'逐小时',offset===0&&!result.now&&'和风实况',offset===0&&!result.amapNow&&'高德实况',
@@ -282,6 +315,22 @@ function normalizeAlerts(w,ms) {
 function client(q=qweather,a=amap,clock=Date.now) {
   return weatherClient(q,a,clock)
 }
+// Only the local planning CLI receives these bounded codes. Never forward error bodies or URLs.
+function failureCode(error) {
+  const message=error?.message
+  if (message==='HTTP 401') return 'unauthorized'
+  if (message==='HTTP 403') return 'forbidden'
+  if (message==='HTTP 429') return 'rate_limited'
+  if (message==='配置不可用') return 'configuration'
+  if (message==='天气请求超时' || error?.code==='ETIMEDOUT' || error?.name==='TimeoutError') return 'timeout'
+  if (message==='网络异常' || message==='响应中断' || /^E(?:CONN|HOST|AI_|NET|NOTFOUND)/.test(error?.code)) return 'network'
+  if (['响应异常','区划未知','区划不符','天气响应缺少必要字段'].includes(message) || error instanceof SyntaxError)
+    return 'bad_response'
+  return 'upstream'
+}
+function planningClient(q=qweather,a=amap,clock=Date.now) {
+  return weatherClient(q,a,clock,failureCode)
+}
 function server(data,origin,query=client()) {
   if (!/^(https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d+)$/.test(origin) || new URL(origin).origin!==origin)
     throw Error('需要指定 Pages 的准确来源，不含路径')
@@ -313,14 +362,14 @@ async function main([cmd,file,arg]) {
     server(data,arg).listen(port,'127.0.0.1',()=>console.error('天气服务已在本机端口 '+port+' 启动'))
     return
   }
-  const query=client(), days=data.days.filter(d=>!arg || String(d.day)===arg)
+  const query=planningClient(), days=data.days.filter(d=>!arg || String(d.day)===arg)
   if (!days.length) throw Error('日序不存在')
   const result=[]
   for(const d of days) result.push(await query(d))
   console.log(JSON.stringify(result,null,2))
   if (result.some(d=>d.points.some(p=>p.missing.length))) process.exitCode=2
 }
-module.exports={manifest,client,server,normalizeAlerts,chinaDate,request,qauth}
+module.exports={manifest,client,server,normalizeAlerts,chinaDate,request,qauth,planningClient,amapKey}
 if (require.main===module) main(process.argv.slice(2)).catch(e=>{
   console.error(e instanceof SyntaxError?'行程或配置 JSON 格式有误':e.message);process.exitCode=1
 })

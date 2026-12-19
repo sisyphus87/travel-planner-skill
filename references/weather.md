@@ -1,5 +1,7 @@
 # 国内行程天气
 
+本机 `query` 的 `failures` 按产品列出固定原因。401 为 `unauthorized`，403 为 `forbidden`，429 为 `rate_limited`。配置、网络、超时、格式和其他服务错误分别为 `configuration`、`network`、`timeout`、`bad_response`、`upstream`。结合 `missing` 区分未返回的具体产品，凭据和产品权限分别核实。远期不试探，网页与代理不展示本机诊断。
+
 ## 规划、复核和途中查询
 
 从 Skill 根目录运行，使用 Node.js 20+ 内置 HTTPS 与压缩模块。行程未定稿时也可以只提供包含 day、date、region、center 的 days 数组。输出为 JSON，不改行程或自动标记已核实。单日用日序指定。

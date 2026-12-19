@@ -196,6 +196,7 @@ class LocalDelivery(unittest.TestCase):
         src.mkdir()
         t,p,w=sample()
         t.pop("example")
+        w.update(research_scope="rebuild",scope_reason="隔离测试已有成品的预览与重建")
         for g in p["groups"]:
             for o in g["options"]:
                 for field in ("low","high","source"):

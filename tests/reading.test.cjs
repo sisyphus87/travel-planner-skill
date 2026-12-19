@@ -51,7 +51,10 @@ test('reviewed reading on mobile, desktop and script-free pages',async t=>{
         if(a){window.events.push([a.getAttribute('href'),e.defaultPrevented]);e.preventDefault()}
       })
     })
-    await page.goto(url+'#day-2')
+    const start=Date.now()
+    await page.goto(url+'#day-2',{timeout:15000}).catch(e=>{
+      throw Error(device+' 选读页面导航失败，耗时 '+(Date.now()-start)+' ms',{cause:e})
+    })
     assert.equal(await page.locator('.day-references,template[id^="sources-"],a[href="https://example.org/old-notice"]').count(),0)
     if(device==='noscript'){
       assert.equal(await page.locator('.card.day:visible').count(),3)

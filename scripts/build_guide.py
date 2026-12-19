@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from hiking import route_maps
+from process_env import child_env
 from check_plan import guard, verify_outputs
 from render_html import inject_trip_data
 import publish_pages as pages
@@ -72,7 +73,7 @@ def install(stage, outputs):
 def browser_check(path, page, flat):
     if not shutil.which("node"):
         raise ValueError("缺 Node.js，请用 --manual-qa 生成后逐项手验")
-    result = subprocess.run(["node", SCRIPTS/"check_guide.cjs", path, page, flat])
+    result = subprocess.run(["node", SCRIPTS/"check_guide.cjs", path, page, flat], env=child_env("node", "browser"))
     if result.returncode:
         raise ValueError("浏览器验收未通过")
 
@@ -82,12 +83,24 @@ def strict_check(path, trip, as_of):
     cmd = [sys.executable, str(SCRIPTS/"validate.py"), str(path), "--fail-on-warn"]
     if as_of:
         cmd.extend(["--as-of",as_of])
-    report = subprocess.run(cmd, capture_output=True, text=True)
+    report = subprocess.run(cmd, capture_output=True, text=True, env=child_env("python"))
     if report.returncode:
         if report.stdout:
             rules = json.loads(report.stdout)["rules"]
             raise ValueError("，".join(f'{r["id"]} {r["note"]}' for r in rules if r["status"] != "✅"))
         raise ValueError("严格校验未完成，请检查输入数据及核对日期")
+
+
+def previous_edition(path, trip_id):
+    """Only a generated local roadbook of this trip qualifies for legacy rebuilds."""
+    page = path.with_suffix(".html")
+    try:
+        if not trip_id or page.is_symlink() or not page.is_file() or page.stat().st_size > pages.LIMIT:
+            return False
+        previous = pages.embedded(page.read_text(encoding="utf-8"))
+        return isinstance(previous, dict) and previous.get("trip_id") == trip_id
+    except (OSError, ValueError, pages.PublicationError):
+        return False
 
 
 def build(path, *, as_of=None, manual_qa=False, markdown=False, local_only=False,
@@ -131,13 +144,18 @@ def build(path, *, as_of=None, manual_qa=False, markdown=False, local_only=False
     terrain = evidence.get("terrain") if isinstance(evidence, dict) else None
     maps = terrain.get("maps", {}) if isinstance(terrain, dict) else {}
     if not isinstance(maps, dict):
-        raise ValueError("徒步图索引须按路线名组织")
+        raise ValueError("户外图索引须按路线名组织")
     if maps and (not trip.get("trip_id") or trip.get("trip_id") != work.get("trip_id")):
-        raise ValueError("徒步图资料与当前行程不匹配")
+        raise ValueError("户外图资料与当前行程不匹配")
     prep = json.loads(snapshot[3]) if snapshot[3] is not None else None
     if prep is not None or trip.get("edition"):
         if not prep:
             raise ValueError("初版和终版均需同名 .prep.json")
+        # Fresh, real trips default to full research even if the scope was accidentally omitted.
+        if ("research_scope" not in work and not as_of and
+                not any(trip.get(k) for k in ("example", "demo", "draft")) and
+                not previous_edition(path, trip.get("trip_id"))):
+            work = dict(work, research_scope="full")
         validate_bundle(trip, prep, work)
     duration = str(trip.get("n_days", "")).strip()
     day_count = re.search(r"(\d+)\s*[天日]", duration) or re.fullmatch(r"(\d+)", duration)

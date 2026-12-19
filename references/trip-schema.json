@@ -98,6 +98,15 @@
         "reason": {"type":"string","minLength":1,"maxLength":180}
       }
     },
+    "routeRef": {
+      "type": "object", "additionalProperties": false, "required": ["title", "url", "reason"],
+      "properties": {
+        "title": {"$ref":"#/$defs/bulu/properties/title"},
+        "url": {"type":"string","maxLength":512},
+        "reason": {"$ref":"#/$defs/bulu/properties/reason"}
+      }
+    },
+    "sixfootUrl": {"type":"string","pattern":"^https://www[.]foooooot[.]com/trip[.]html[?]id=[A-Za-z0-9_-]{16}$"},
     "hike": {
       "type":"object", "additionalProperties":false, "required":["title","mode","stops","basis"],
       "properties": {
@@ -107,8 +116,10 @@
         "basis":{"type":"string","minLength":1,"maxLength":180},
         "track":{"type":"array","minItems":5,"maxItems":1000,"items":{"$ref":"#/$defs/coordinates"}},
         "marks":{"type":"array","uniqueItems":true,"minItems":2,"maxItems":12,"items":{"type":"integer","minimum":0}},
-        "bulu":{"$ref":"#/$defs/bulu"}
+        "bulu":{"$ref":"#/$defs/bulu"},
+        "reference":{"$ref":"#/$defs/routeRef"}
       },
+      "not":{"required":["bulu","reference"]},
       "dependentRequired":{"track":["marks"],"marks":["track"]}
     },
     "reading": {
@@ -358,6 +369,11 @@
       "type": "object",
       "if": {"properties":{"type":{"const":"hike"}},"required":["type"]},
       "then": {"required":["hike"]},
+      "allOf": [{
+        "if":{"properties":{"type":{"const":"outdoor_ride"}},"required":["type"]},
+        "then":{"required":["ride"],"not":{"required":["hike"]}},
+        "else":{"not":{"required":["ride"]}}
+      }],
       "required": ["idx", "name", "time"],
       "anyOf": [
         {"required":["lng","lat"]}, {"required":["lon","lat"]}, {"required":["location"]},
@@ -374,7 +390,19 @@
         "lat": {"type": "number", "minimum": 3, "maximum": 54},
         "visit_tip": {"type": "string", "minLength": 1},
         "type": {"type":"string"},
-        "hike": {"$ref":"#/$defs/hike"},
+        "hike": {
+          "$ref":"#/$defs/hike",
+          "properties":{"reference":{"properties":{"url":{"anyOf":[
+            {"$ref":"#/$defs/bulu/properties/url"}, {"$ref":"#/$defs/sixfootUrl"}
+          ]}}}}
+        },
+        "ride": {
+          "$ref":"#/$defs/hike", "not":{"required":["bulu"]},
+          "properties":{"reference":{"properties":{"url":{"anyOf":[
+            {"type":"string","pattern":"^https://www[.]imxingzhe[.]com/routes/[1-9][0-9]{0,19}$"},
+            {"$ref":"#/$defs/sixfootUrl"}
+          ]}}}}
+        },
         "reading": {"$ref": "#/$defs/reading"},
         "group_ids": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}},
         "site_only": {"type": "boolean"},

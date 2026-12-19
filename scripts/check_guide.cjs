@@ -73,15 +73,18 @@ function inspect({days, retired, staticPage}) {
         fail('时间线漏班次或发车时刻')
       if (p.visit_tip && !contains(row,p.visit_tip)) fail('第'+(j+1)+'站游玩提示遗漏')
       const hike = row.querySelector('figure.hike')
-      if (Boolean(hike) !== Boolean(p.hike)) fail('徒步图与当前站点或方案不符')
-      if (hike && p.hike) {
-        const {title, mode, stops, basis, bulu, track} = p.hike
+      const route = p.ride || p.hike
+      if (Boolean(hike) !== Boolean(route)) fail('户外图与当前站点或方案不符')
+      if (hike && route) {
+        const {title, mode, stops, basis, track} = route
+        const ref = route.reference || route.bulu
+        const platform = ref?.url.includes('imxingzhe.com/') ? '行者' : ref?.url.includes('foooooot.com/') ? '六只脚' : '两步路'
         const labels = all('ol li', hike)
         const refs = all('a', hike)
         const drawing = hike.querySelector('svg')
         const pins = all('svg g',hike)
         const expected = p.expectedDrawing
-        if (!contains(hike,title) || !contains(hike,mode) || !contains(hike,basis) ||
+        if (!contains(hike,p.ride ? "骑行路线" : "徒步路线") || !contains(hike,title) || !contains(hike,mode) || !contains(hike,basis) ||
             labels.length !== stops.length || stops.some((s,i) => !contains(labels[i],s)) ||
             (drawing ? (!visible(drawing) || !contains(hike,'北向上') || pins.length !== stops.length ||
               pins.some((pin,i) => clean(pin.textContent) !== String(i+1)) ||
@@ -89,10 +92,10 @@ function inspect({days, retired, staticPage}) {
               (expected && (!contains(drawing,expected.source) || !contains(hike,expected.caption) ||
                 !contains(hike,expected.legend) || !contains(hike,expected.ret)))) :
               (track || expected || !contains(hike,'路线图待核'))))
-          fail('徒步路线、依据或节点顺序错误')
-        if (refs.length !== Number(Boolean(bulu && !staticPage)) || (bulu &&
-            (!contains(hike,bulu.title) || !contains(hike,bulu.reason) ||
-            (!staticPage && refs[0]?.getAttribute('href') !== bulu.url)))) fail('两步路推荐与当前路线不符')
+          fail('户外路线、依据或节点顺序错误')
+        if (refs.length !== Number(Boolean(ref && !staticPage)) || (ref &&
+            (!contains(hike,platform+' · '+ref.title) || !contains(hike,ref.reason) ||
+            (!staticPage && refs[0]?.getAttribute('href') !== ref.url)))) fail('推荐与当前户外路线不符')
       }
       const reading = p.reading
       const entry = row.querySelector(staticPage ? '.book-tip' : 'a[data-reading]')
@@ -245,11 +248,13 @@ async function run() {
   const retired = work.retired_names || []
   const maps = work.hike_evidence?.terrain?.maps || {}
   for (const day of options) for (const poi of day.pois) {
-    if (!poi.hike || poi.hike.track) continue
-    const title = poi.hike.title
+    const route = poi.ride || poi.hike
+    if (!route || route.track) continue
+    const title = route.title
     const m = maps[title] || maps[title.split(' · ').at(-1)]
     if (m) poi.expectedDrawing = {source:m.source, legend:m.legend, ret:m.ret,
-      caption:!m.lines.length ? '景点方位' : m.lines.some(([kind])=>kind==='plan') ? '步行规划' : '概绘'}
+      caption:!m.lines.length ? '景点方位' : m.lines.some(([kind])=>kind.endsWith('plan'))
+        ? (poi.ride ? '骑行规划' : '步行规划') : (poi.ride ? '实骑图概绘' : '实走图概绘')}
   }
   const browser = await chromium.launch({executablePath,headless:true})
   let lowest = Infinity

@@ -20,6 +20,7 @@ import warnings
 
 import xhs_build as builds
 from xhs_prompts import make_question
+from process_env import child_env
 
 HOME = Path.home() / ".local/share/travel-planner/xhs"
 PORT = 18061
@@ -31,7 +32,7 @@ TOOLS = BASE_TOOLS + ("ask_diandian",)
 def arch():
     if platform.system() != "Darwin":
         raise RuntimeError("managed MCP requires macOS")
-    arm = sp.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True)
+    arm = sp.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, env=child_env())
     return "arm64" if arm.stdout.strip() == "1" or platform.machine() == "arm64" else "amd64"
 
 
@@ -102,12 +103,16 @@ def binding(ver):
     return number
 
 
+class ProfileBusy(RuntimeError):
+    pass
+
+
 def wait_profile():
     for _ in range(120):
         if not os.path.lexists(HOME / "chrome-profile" / "SingletonLock"):
             return
         time.sleep(.1)
-    raise RuntimeError("专用 Chrome 仍在运行，请仅退出小红书专用实例，不要删除锁")
+    raise ProfileBusy("专用 Chrome 仍在运行，请仅退出小红书专用实例，不要删除锁")
 
 
 def login(state):
@@ -130,7 +135,7 @@ def login(state):
     print("请在专用窗口核对小红书号，完成后仅在该实例按 ⌘Q 退出。", file=sys.stderr)
     sp.run([str(chrome), "--user-data-dir=" + str(profile), "--no-first-run",
             "--no-default-browser-check", "https://www.xiaohongshu.com/explore"],
-           stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, check=True)
+           stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, check=True, env=child_env("browser"))
     wait_profile()
     ensure(state)
     return rpc(PORT, state["token"], "tools/call",
@@ -139,9 +144,7 @@ def login(state):
 
 def start(binary, ver, port, key, cwd):
     free(port)
-    env = dict(os.environ, AUTH_TOKEN=key, COOKIES_PATH=str(cwd / "cookies.json"))
-    env.pop("XHS_EXPECTED_NUMBER", None)
-    env.pop("XHS_PROFILE_DIR", None)
+    env = dict(child_env("browser", "xhs"), AUTH_TOKEN=key, COOKIES_PATH=str(cwd / "cookies.json"))
     number = binding(ver) if cwd == HOME else ("smoke-test" if protected(ver) else None)
     if number:
         if cwd == HOME:
@@ -192,11 +195,11 @@ def managed(active):
         return False
     cmd = ["lsof", "-nP", "-a", "-p", str(active["pid"]), "-iTCP:" + str(PORT),
            "-sTCP:LISTEN", "-Fn"]
-    out = sp.run(cmd, capture_output=True, text=True).stdout.splitlines()
+    out = sp.run(cmd, capture_output=True, text=True, env=child_env()).stdout.splitlines()
     if f"n{HOST}:{PORT}" not in out:
         return False
     paths = sp.check_output(["lsof", "-a", "-p", str(active["pid"]), "-d", "txt", "-Fn"],
-                            text=True).splitlines()
+                            text=True, env=child_env()).splitlines()
     return "n" + str(HOME / active["bin"]) in paths
 
 
@@ -310,16 +313,27 @@ def main():
     os.umask(0o077)
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = HOME / "state.json"
-    with (HOME / "service.lock").open("a") as lock:
+    probe_only = args.cmd in ("preflight", "status") or (args.cmd == "call" and args.value == "check_login_status")
+    fd = os.open(HOME / "service.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if args.cmd == "login" else 0))
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if probe_only or args.cmd == "login" else 0))
         except BlockingIOError:
+            if probe_only:
+                return {"action": "busy", "operation": "login" if lock.read(6) == "login" else "other"}
             raise RuntimeError("共享服务正在使用中，未重复打开登录窗口") from None
+        # Ignore stale markers. Only the live lock holder can be busy.
+        lock.truncate(0)
         if not path.exists() and args.cmd != "enable":
             return {"action": "setup_required", "command": "python3 scripts/xhs.py enable"}
         state = json.loads(path.read_text()) if path.exists() else {"token": secrets.token_hex(32)}
         if args.cmd == "login":
-            return login(state)
+            lock.write("login")
+            lock.flush()
+            try:
+                return login(state)
+            finally:
+                lock.truncate(0)
         if args.cmd == "restart":
             active = state["active"]
             number = binding(active["version"])
@@ -345,7 +359,12 @@ def main():
                 raise ValueError("target changed, rerun preflight")
             job = builds.plan(release, machine, state.get("active"))
             install(state, job, machine, args.resume)
-        available = ensure(state)
+        try:
+            available = ensure(state)
+        except ProfileBusy:
+            if probe_only:
+                return {"action": "busy", "operation": "window"}
+            raise
         if args.cmd in ("call", "research"):
             tool = "ask_diandian" if args.cmd == "research" else args.value
             if tool not in TOOLS:

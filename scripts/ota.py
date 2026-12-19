@@ -60,11 +60,15 @@ def credentials():
         raise ValueError("配置路径不能是软链接")
     lines = []
     if CONFIG.exists():
-        if CONFIG.stat().st_mode & 0o077 or CONFIG.stat().st_uid != os.getuid():
+        if not CONFIG.is_file() or CONFIG.stat().st_mode & 0o077 or CONFIG.stat().st_uid != os.getuid():
             raise ValueError("请检查配置所有者并设置 chmod 600 ~/.travel-planner/config")
         lines = CONFIG.read_text(encoding="utf8").splitlines()
     cfg = dict(s.split("=", 1) for s in lines if "=" in s and not s.startswith("#"))
-    return {p: (os.getenv(k) or cfg.get(k) or "").strip() for p, k in KEYS.items()}
+    result = {p: (os.getenv(k) or cfg.get(k) or "").strip() for p, k in KEYS.items()}
+    names = ("AMAP_MCP_KEY", "MCP_AMAP_API_KEY")
+    result["amap"] = next((source[name].strip() for source in (os.environ, cfg)
+                           for name in names if source.get(name, "").strip()), "")
+    return result
 
 
 def configure(platform):
@@ -225,18 +229,55 @@ def make_row(kind, raw):
     return row
 
 
-def error_result(message):
+AMAP_CODES = {
+    "reauthorize": ("10001", "401"),
+    "access_denied": ("10002", "10005", "10006", "10007", "10009", "10012", "403"),
+    "quota": ("10003", "10004", "10010", "10014", "10019", "10020", "10021", "429"),
+}
+
+
+def amap_error(code):
+    return next((name for name, values in AMAP_CODES.items() if str(code) in values), "api_error")
+
+
+def error_result(message, *, prose=False):
     if DAILY_LIMIT.search(message):
         return {"status": "quota", "quota_period": "day"}
     if MINUTE_LIMIT.search(message):
         return {"status": "quota", "quota_period": "minute"}
-    if re.search(r"额度|频率|限流|quota|too many requests|rate.limit|次数已", message, re.I):
+    if re.search(r"限流|quota|too many requests|rate.limit|(?:接口|调用|查询).{0,6}(?:额度|频率|次数已)", message, re.I) or (
+            not prose and re.search(r"额度|频率|次数已", message)):
         return {"status": "quota"}
-    if re.search(r"过期|失效|鉴权失败|未授权|授权失败|需要登录|未登录|unauthori[sz]ed|invalid (?:api.?key|token)|expired|(?:密钥|授权码|token|api.?key).{0,12}(?:无效|错误|不正确)", message, re.I):
+    if (not prose and re.search(r"未授权|需要登录|未登录|请(?:先|重新)登录", message)) or (
+            prose and re.fullmatch(r"\s*(?:未授权|需要登录|未登录|请(?:先|重新)登录)[。！! ]*", message)):
         return {"status": "reauthorize"}
+    if re.search(r"鉴权失败|授权失败|unauthori[sz]ed|"
+                 r"(?:密钥|授权码?|凭据|令牌|登录态?|会话|token|api[ _-]?key|credential|session)"
+                 r"[\s_-]*(?:已|已经|has|is|为|校验|验证|已于)?[\s_-]*(?:失效|过期|无效|错误|不正确|失败|expired|invalid)|"
+                 r"(?:invalid|expired)[ _-]+(?:api[ _-]?key|token|credential|session)", message, re.I):
+        return {"status": "reauthorize"}
+    if "体验模式" in message:
+        return {"status": "trial"}
     if re.search(r"下游服务调用失败|暂不可用|服务异常|系统繁忙", message):
         return {"status": "upstream_error"}
+    if re.search(r"尚未开售|暂未开售|未到起售时间|还未开售", message):
+        return {"status": "not_on_sale"}
     return None
+
+
+def response_error(raw):
+    """Protocol status wins over free text, including nested provider errors."""
+    msg = " ".join(str(raw.get(k) or "") for k in ("error", "message", "msg", "systemMessage"))
+    codes = [str(raw.get(k)) for k in ("http_status", "statusCode", "status", "code")]
+    for code in codes:
+        if code in ("401", "403", "429"):
+            if code == "429":
+                reason = error_result(msg) or {}
+                return reason if reason.get("status") == "quota" else {"status": "quota"}
+            return {"status": "reauthorize" if code == "401" else "access_denied"}
+        if re.fullmatch(r"5\d\d", code):
+            return {"status": "upstream_error"}
+    return error_result(msg)
 
 
 def error_status(message):
@@ -250,29 +291,40 @@ def parse(p, q, raw):
     if p == "amap":
         code = str(raw.get("infocode"))
         if code != "10000":
-            return {"status": {"10001":"reauthorize", "10003":"quota","10004":"quota"}.get(code, "api_error")}
+            return {"status": amap_error(code)}
         rows = [picked(i, "name address location id") for i in raw.get("pois") or []]
         return {"status":"ok" if rows else "empty", "rows":rows}
-    if p == "tongcheng" and str(raw.get("code")) == "0" and isinstance(raw.get("data"), dict):
-        raw = raw["data"]
-    msg = " ".join(str(raw.get(k) or "") for k in ("error", "message", "msg", "systemMessage"))
-    error = error_result(msg)
+    error = response_error(raw)
     if error:
         return error
+    if p == "tongcheng" and str(raw.get("code")) == "0" and isinstance(raw.get("data"), dict):
+        raw = raw["data"]
+        error = response_error(raw)
+        if error:
+            return error
     code = str(raw.get("code", raw.get("status", "0")))
     if code not in ("0", "200", "success", "SUCCESS"):
-        return {"status":{"401":"reauthorize","403":"access_denied","429":"quota"}.get(
-            code, "empty" if p=="tongcheng" and code=="1" else "api_error")}
+        return {"status":"empty" if p=="tongcheng" and code=="1" else "api_error"}
     if p in ("meituan", "ctrip"):
         content = raw.get("result" if p == "ctrip" else "data")
         if isinstance(content, dict):
-            error = error_result(str(content.get("error") or content.get("message") or ""))
+            error = response_error(content)
             if error:
                 return error
             content = content.get("content")
         if not isinstance(content, str) or not content.strip():
             return {"status":"api_error" if raw.get("error") else "empty"}
-        error = error_result(content[:160])
+        error = None
+        if content.lstrip().startswith("{"):
+            try:
+                structured = json.loads(content)
+                if isinstance(structured, dict):
+                    error = response_error(structured)
+            except ValueError:
+                pass
+        error = error or error_result(content[:160], prose=True)
+        if not error and "体验模式" in content:
+            error = {"status": "trial"}
         if error:
             return error
         if re.search(r"未找到符合|没有查到符合|暂无符合|未查询到符合", content[:80]) or (
@@ -317,8 +369,6 @@ def parse(p, q, raw):
     result = {"status":"ok" if rows else "empty", "rows":rows}
     if p == "fliggy" and kind == "hotel":
         result["unconfirmed"] = ["rooms", "adults", "breakfast", "cancellation", "taxes"]
-    if "体验模式" in msg:
-        result["status"] = "trial"
     return result
 
 
@@ -356,7 +406,7 @@ def lookup(p, keys, q):
                 if matched:
                     result = {"status":"city_reference", "rows":matched, "date_verified":False,
                               "original_status":result["status"]}
-            elif alt["status"] in ("quota","reauthorize"):
+            elif alt["status"] in ("quota","reauthorize","access_denied","trial"):
                 result = alt
     except urllib.error.HTTPError as exc:
         result = {"status":{401:"reauthorize",403:"access_denied",429:"quota"}.get(exc.code,"http_error"),
@@ -535,7 +585,7 @@ def main():
             for secret in (value, urllib.parse.quote(value, safe=""), json.dumps(value, ensure_ascii=False)[1:-1]):
                 output = output.replace(secret, "[已隐藏]")
     print(output)
-    return 0 if any(x["status"] in ("ok","response","city_reference","trial") for x in results) else 1
+    return 0 if any(x["status"] in ("ok","response","city_reference") for x in results) else 1
 
 
 if __name__ == "__main__":

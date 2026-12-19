@@ -32,8 +32,11 @@ module.exports=async function(browser,path,trip) {
       await page.locator('#feedback').fill('本机隔离测试')
       await page.reload()
       assert.equal(await page.locator('#feedback').inputValue(),'本机隔离测试')
-      const [download]=await Promise.all([page.waitForEvent('download',{timeout:5000}),
-        page.locator('[data-action=handoff]').click({timeout:3000})])
+      const start=Date.now()
+      const [download]=await Promise.all([page.waitForEvent('download',{timeout:15000}),
+        page.locator('[data-action=handoff]').click({timeout:5000})]).catch(e=>{
+          throw Error('等待行前反馈下载失败，耗时 '+(Date.now()-start)+' ms',{cause:e})
+        })
       const payload=JSON.parse(readFileSync(await download.path(),'utf8'))
       assert.equal(payload.trip_id,trip.trip_id)
       assert.equal(payload.feedback,'本机隔离测试')

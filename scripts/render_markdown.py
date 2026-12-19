@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from hiking import RETURN
+from hiking import RETURN, PLATFORMS, platform as route_platform, check_hike
 from check_plan import guard, public_only
 from render_guides import guide_slots, texts
 from food_guide import food_markdown
@@ -240,12 +240,14 @@ def render_trip_markdown(trip: dict[str, Any]) -> str:
             if poi.get("service_no"):
                 action = "起飞" if poi.get("next_mode") == "flight" else "发车"
                 lines.append(f"  - {_md_text(poi['service_no'])} · {_md_text(poi.get('depart_time') or time)} {action}")
-            if h := poi.get("hike"):
+            check_hike(poi)
+            if h := poi.get("hike") or poi.get("ride"):
+                activity = "骑行" if "ride" in poi else "徒步"
                 route = " → ".join(h["stops"])
-                lines.append(f'  - 徒步路线 · {_md_text(h["title"])}（{h["mode"]}）　{_md_text(route)}，{RETURN[h["mode"]]}')
+                lines.append(f'  - {activity}路线 · {_md_text(h["title"])}（{h["mode"]}）　{_md_text(route)}，{RETURN[h["mode"]]}')
                 lines.append("  - " + _md_text(h["basis"]))
-                if ref := h.get("bulu"):
-                    lines.append("  - 两步路 · " + _linked(ref["title"],ref["url"]) + "　" + _md_text(ref["reason"]))
+                if ref := h.get("reference") or h.get("bulu"):
+                    lines.append("  - " + PLATFORMS[route_platform(ref["url"])] + " · " + _linked(ref["title"],ref["url"]) + "　" + _md_text(ref["reason"]))
             detail = poi.get("note") or poi.get("why")
             if detail:
                 lines.append(f"  - {_md_text(detail)}")

@@ -13,7 +13,7 @@
 | 时间有限，路线只能二选一 | 比较看点、转场和体力成本，选好方向再排日程 | [路线取舍](planning-guide.md#choices) |
 | 选住区、挑酒店 | 按每日首末站比较通勤，列分店、可比总价和住客负评，待选项目进入行前准备 | [选店](references/hotel-planning.md) |
 | 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
-| 徒步、爬山和穿越 | 起步站看实走概绘、步行规划或景点方位，断网可读。无依据不连线。两步路选读附推荐理由，遇验证停查并弹窗 | [徒步图与轨迹](references/hiking.md) |
+| 徒步、登山、穿越和户外骑行 | 徒步先查两步路，户外骑行先查行者。资料不足时两者都备选六只脚。按路线区分实测、规划和点位，离线图保留节点与推荐理由 | [户外路线与轨迹](references/hiking.md) |
 | 要不要自驾、在哪里取还车 | 按门到门耗时、驾驶负担和接驳比较全程租、分段租与不租车，选定后写入时间线和导航 | [租车网点与接驳](references/rental.md) |
 | 找顺路餐厅、逛本地美食 | 每日餐次保留主店和备选，另按城市、类别和当天沿线查店 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
@@ -180,15 +180,16 @@ python3 scripts/xhs.py preflight
 
 ### 4. 开跑前检查
 
-每次规划完整攻略，Agent 会先运行 [能力预检](references/preflight.md)，并核对宿主能否打开官方页面、酒店点评和美团餐饮。发现问题会先集中说明缺什么、影响哪些安排、如何补齐。高德定位与路线或小红书登录与原帖查询不可用时暂停完整规划。单家 OTA 限额时提示后继续查其余渠道。补齐后只复检相关项。
+先读已有消息、票面和同一旅行的决定，把影响路线的[关键问题](planning-guide.md#choices)和已知的本人操作尽量一次问清。只查本次涉及的服务。预检不试价、不向点点提问、不登录备选平台、不发布网页。遇到现场验证会当场请你接手。完成后只核对应目标，不要在聊天里发送凭据。
 
 ```bash
-python3 scripts/preflight.py                  # 本机自检
-python3 scripts/preflight.py --live           # 正式规划前，含高德、小红书登录、已启用的 Pages 权限
-python3 scripts/preflight.py --only ota --kinds train
+python3 scripts/preflight.py --summary                         # 本机自检
+python3 scripts/preflight.py --live --summary                  # 完整规划，含已启用的 Pages
+python3 scripts/preflight.py --summary --only ota web amap --kinds train
+python3 scripts/preflight.py --summary --only outdoor --outdoor hike cycling
 ```
 
-在线预检用公开地标测一次高德定位和一次步行路线，不批量试价、不向点点提问、不发布网页。OTA 授权、天气产品权限和网页正文在首次实际使用时确认，遇授权失效会及时提示。只讨论需求、离线整理和换肤不会因此要求登录。
+[预检清单](references/preflight.md)区分已查、本机配置、首笔实查和需要本人处理的事项。高德在线核公开坐标与步行路线，小红书核工具和专用身份。核心路线或原帖评论不可用时，暂停完整攻略。单家 OTA 限额时继续适用渠道。授权是否过期、具体天气产品权限和网页正文能否读取，用首次真实查询确认。只讨论需求、离线整理和换肤不会因此要求登录。
 
 ## 模块与提示词维护
 
@@ -206,7 +207,7 @@ python3 scripts/preflight.py --only ota --kinds train
 
 **回看改动。** 在 Skill 根目录用 `git diff HEAD -- SKILL.md planning-guide.md references/ scripts/*_prompts.py` 查看已纳入 Git 的规则与话术改动。新增文件另看 `git status --short`。用 `git log -p -- scripts/ota_prompts.py` 追溯某组话术，换成目标文件即可查看其他模块。
 
-**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。浏览器测试覆盖配套页面、迁移、天气、地图与选读，另跑 `node --test tests/*.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
+**离线验证。** `python3 -m unittest discover -s tests` 包含[文档链接与模块入口检查](tests/test_skill_routes.py)。浏览器测试覆盖配套页面、迁移、天气、地图与选读，另跑 `node --test --test-concurrency=1 tests/*.test.cjs`。改动路书生成或视觉时再跑上面的内置样例。离线通过不能证明线上登录、库存或报价有效。
 
 ## 许可
 

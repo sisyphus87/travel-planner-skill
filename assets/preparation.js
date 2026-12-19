@@ -102,7 +102,14 @@
     output.textContent=output.defaultValue;
     ev.target.closest('details').open=false;
   });
-  const link=o=>o.url?'<a href="'+e(o.url)+'" target="_blank" rel="noopener noreferrer">'+(o.url.startsWith('https://uri.amap.com/')?'高德定位':o.url.startsWith('https://www.2bulu.com/')?'两步路轨迹':'核对来源')+' ↗</a>':'';
+  const sourceLabel=url=>{
+    if(url.startsWith('https://uri.amap.com/'))return '高德定位';
+    if(/^https:\/\/(?:www\.)?2bulu\.com\//.test(url))return '两步路轨迹';
+    if(url.startsWith('https://www.imxingzhe.com/'))return '行者路书';
+    if(url.startsWith('https://www.foooooot.com/'))return '六只脚轨迹';
+    return '核对来源';
+  };
+  const link=o=>o.url?'<a href="'+e(o.url)+'" target="_blank" rel="noopener noreferrer">'+sourceLabel(o.url)+' ↗</a>':'';
   const condition=o=>Object.entries(o.when||{}).map(([g,ids])=>
     e(group(g).title)+' · '+ids.map(id=>e(group(g).options.find(o=>o.id===id).id)).join(' / ')).join('　');
   const dateText=d=>d.slice(5).replace('-','/');
@@ -215,7 +222,7 @@
     return '<div class="between subhead"><h2>交给规划助手</h2><button data-action="to-end">去导出 ↓</button></div><section class="section"><h3>还有哪些需要决定</h3>'+
       '<p class="light">录入实际安排并确认选择。保留待选也可以先更新初版。已订的班次、房型和日期请按实际订单填写，隐去个人信息。</p>'+
       '<details class="more"><summary>展开选择和预订状态</summary><div id="review-list"></div></details></section>'+
-      P.questions.filter(active).map(q=>'<article class="section"><h3>'+e(q.title)+'</h3><p>'+e(q.detail)+'</p><label class="more">我的反馈'+
+      P.questions.filter(active).map(q=>'<article class="section">'+(q.required?'<span class="tag">定稿前确认</span>':'')+'<h3>'+e(q.title)+'</h3><p>'+e(q.detail)+'</p><label class="more">我的反馈'+
       '<textarea rows="3" data-answer="'+e(q.id)+'" maxlength="1000">'+e(B.state.answers[q.id])+'</textarea></label></article>').join('')+
       '<section id="export-panel" class="section"><label>补充要求或改订说明<textarea id="feedback" rows="4" maxlength="3000">'+e(B.state.feedback)+'</textarea></label>'+
       '<div class="tools more"><button class="filled" data-action="handoff">导出给助手的 JSON</button><button data-action="copy">复制文字摘要</button></div>'+

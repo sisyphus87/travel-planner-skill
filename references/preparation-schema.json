@@ -85,7 +85,7 @@
       "type": "object", "additionalProperties": false, "required": ["id","title","detail"],
       "properties": {
         "id": {"$ref": "#/$defs/id"}, "title": {"$ref": "#/$defs/text"}, "detail": {"$ref": "#/$defs/text"},
-        "when": {"$ref": "#/$defs/when"}
+        "when": {"$ref": "#/$defs/when"}, "required": {"type":"boolean"}
       }
     }
   }

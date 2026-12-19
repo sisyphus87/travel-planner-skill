@@ -3128,7 +3128,7 @@
         const weather = (day.weather || '').toLowerCase();
         const risk = weather.replace(/(?:无|没有|暂无|不会有)(?:明显)?(?:降雨雪|降雨|降雪|降水|雨雪|雨|雪|雷电|预警)|no (?:rain|snow)/g,'');
         const bad = /雨|雪|雷|冰|霜冻|大风|强风|阵风|高温|酷热|雾|沙尘|台风|暴风|寒潮|预警|storm|rain|snow|fog/.test(risk);
-        const outdoorPois = (day.pois || []).filter(p => p.weather_sensitive === true || p.hike || p.type === 'outdoor' || (p.tags || []).some(t => /outdoor|户外|露台|天台|观景/.test(t)));
+        const outdoorPois = (day.pois || []).filter(p => p.weather_sensitive === true || p.hike || p.ride || p.type === 'outdoor' || (p.tags || []).some(t => /outdoor|户外|露台|天台|观景/.test(t)));
         if (!outdoorPois.length) return { id: 'V6', rule: '户外天气敏感', status: '✅', note: '无户外 POI', source: 'browser' };
         if (!bad) return { id: 'V6', rule: '户外天气敏感', status: '✅', note: `天气记录（${day.weather || '待核实'}）`, source: 'browser' };
         const missing = outdoorPois.filter(p => !p.indoor_backup).map(p => p.name || '?');

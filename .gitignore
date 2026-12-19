@@ -19,6 +19,13 @@ cookies.json
 # 用户本地配置（AMAP_KEY 等真实密钥）
 .travel-planner/
 weather-site.json
+amap-site.json
+qweather/account.json
+account.json
+*.pem
+*.p8
+*.key
+*.p12
 pages-web.json
 .env
 .env.*

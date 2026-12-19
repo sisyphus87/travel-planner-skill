@@ -176,3 +176,40 @@ test('gzip decoding, no redirect or retry on auth failure or quota limits',async
   for (const n of [301,401,429]) await assert.rejects(request('https://example.invalid/'),new RegExp('HTTP '+n))
   assert.equal(https.get.mock.callCount(),4)
 })
+
+test('only the planning CLI receives fixed failure codes and cached reasons',async()=>{
+  const {planningClient}=require('../scripts/weather.cjs')
+  let calls=0
+  const q=async mode=>{
+    calls++
+    if(mode==='alert')return {}
+    throw Error(({daily:'HTTP 401',hourly:'HTTP 403',now:'HTTP 429',rain:'天气请求超时'})[mode])
+  }
+  const a=async()=>{throw Error('网络异常')}
+  const plan=planningClient(q,a,()=>time)
+  const result=(await plan(day)).points[0]
+  assert.deepEqual(result.failures,{daily:'unauthorized',hourly:'forbidden',now:'rate_limited',
+    rain:'timeout',alert:'bad_response',area:'network'})
+  assert.deepEqual((await plan(day)).points[0].failures,result.failures)
+  assert.equal(calls,5)
+  assert.equal((await plan({...day,date:'2027-01-01'})).points.length,0)
+  assert.equal(calls,5)
+  const publicResult=(await client(q,a,()=>time)(day)).points[0]
+  assert.ok(!('failures' in publicResult))
+  const privateError=planningClient(async()=>{throw Error('PRIVATE-TEXT')},
+    async()=>{throw Error('配置不可用')},()=>time)
+  const point=(await privateError(day)).points[0]
+  assert.equal(point.failures.daily,'upstream')
+  assert.equal(point.failures.area,'configuration')
+  assert.ok(!JSON.stringify(point).includes('PRIVATE-TEXT'))
+})
+
+test('amap aliases use the same precedence as planning and reject unsafe config',()=>{
+  const {amapKey}=require('../scripts/weather.cjs')
+  const file=()=>'MCP_AMAP_API_KEY=file2\nAMAP_MCP_KEY=file1\n'
+  assert.equal(amapKey(file,{AMAP_MCP_KEY:'env1',MCP_AMAP_API_KEY:'env2'}),'env1')
+  assert.equal(amapKey(file,{MCP_AMAP_API_KEY:'env2'}),'env2')
+  assert.equal(amapKey(file,{}),'file1')
+  assert.equal(amapKey(()=>'MCP_AMAP_API_KEY=file2',{}),'file2')
+  assert.throws(()=>amapKey(()=>{throw Error('sensitive')},{AMAP_MCP_KEY:'test'}),/配置不可用/)
+})

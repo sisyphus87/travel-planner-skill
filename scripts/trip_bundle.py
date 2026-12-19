@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 
 from check_plan import party_paths, public_only, weather_id, check_public_fields
 from render_checklist import day_options
-from validate import V10_BAD_SOURCES, _valid_price_field
+from hiking import check_outdoor_link
+from validate import V10_BAD_SOURCES, _valid_price_field, check_core_research
 from style_guide import ASSETS, design_css
 
 CATEGORIES = {"交通", "住宿", "租车", "预约", "玩法"}
@@ -57,6 +58,7 @@ def https(url):
     p = urlsplit(plain(url))
     expect(p.scheme == "https" and p.hostname and not p.username and not p.password and
            not re.search(r'[\s<>"\\]', url), "准备页只接受公开的 HTTPS 入口")
+    check_outdoor_link(url)
 
 
 def validate_prep(trip, prep):
@@ -168,7 +170,10 @@ def validate_prep(trip, prep):
     for k in ("packing", "questions"):
         unique(seq(prep[k], k))
         for row in prep[k]:
-            obj(row, "id title "+("items" if k == "packing" else "detail"), "when")
+            obj(row, "id title "+("items" if k == "packing" else "detail"),
+                "when" if k == "packing" else "when required")
+            if "required" in row:
+                expect(type(row["required"]) is bool, "问题 required 必须是布尔值")
             conditions(row)
             plain(row["title"])
             if k == "packing":
@@ -283,6 +288,7 @@ def validate_bundle(trip, prep, plan):
     expect(type(trip.get("party_size")) is int and trip["party_size"] > 0, "出行人数须为正整数")
     days = seq(trip["days"], "days", False)
     choices = validate_prep(trip, prep)
+    check_core_research(trip, plan)
     start = date.fromisoformat(days[0]["date"])
     groups = {g["id"]: g for g in prep["groups"]}
     used_branches = set()
@@ -365,6 +371,19 @@ def validate_bundle(trip, prep, plan):
                        and leg["from_idx"] != leg["to_idx"], "行程分段引用越界")
     expect(used_branches == {k for k, g in groups.items() if g.get("branch")}, "准备页有未关联的行程切换项")
     check_bookings(trip,groups,plan)
+    if trip["edition"] == "final":
+        # Only the current itinerary and confirmed bookings identify a branch. Never treat
+        # a suggested option as consent or let an unused alternative demand an answer.
+        current = {d["choice_id"]: d["variant_id"] for d in days if d.get("choice_id")}
+        current.update({b["group"]: b["choice"] for b in trip.get("prebook", [])
+                        if b.get("status") == "booked" and b.get("group")})
+
+        def applies(record):
+            return all(current.get(key) in valid and applies(groups[key])
+                       for key,valid in record.get("when", {}).items())
+
+        expect(not any(q.get("required") and applies(q) for q in prep["questions"]),
+               "终版须处理或移除当前方案尚待决定的关键问题")
     if trip["edition"] == "initial":
         def check_prices(value):
             if isinstance(value, list):
@@ -485,7 +504,8 @@ def offline_body(prep):
         items = "".join(f'<li data-pack="{e(s["id"])}/{e(i["id"])}">{e(i["text"])}</li>' for i in s["items"])
         packing += f'<section data-kit="{e(s["id"])}"><h3>{e(s["title"])}</h3><small>{cond(s)}</small><ul>{items}</ul></section>'
     qs = "".join(f'<article data-question="{e(q["id"])}"><h3>{e(q["title"])}</h3>'
-                 f'<small>{cond(q)}</small><p>{e(q["detail"])}</p></article>' for q in prep["questions"])
+                 f'<small>{("定稿前确认　" if q.get("required") else "")}{cond(q)}</small><p>{e(q["detail"])}</p></article>'
+                 for q in prep["questions"])
     return (f'<div class="prep-flat"><header><small>行前准备　/　{e(prep["as_of"])} 核对</small>'
             f'<h1>{e(prep["title"])}</h1><p>{e(prep["intro"])}</p>'
             f'<p>{e(prep.get("cost_note", ""))}</p><p>离线参考 · 选项与报价不代表已订。请在网页版修改后重新保存。</p>'

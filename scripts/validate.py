@@ -234,6 +234,58 @@ def _day_variants(trip):
                 yield from (v for v in day["variants"] if isinstance(v, dict))
 
 
+def _core_claims(trip):
+    claims = set()
+    if not isinstance(trip.get("days"), list):
+        return claims
+    for day in _day_variants(trip):
+        legs, stops = day.get("transports"), day.get("pois")
+        if isinstance(legs, list) and any(isinstance(t, dict) and
+                t.get("source") in ("amap-mcp", "amap-rest-api") for t in legs):
+            claims.add("amap")
+        guide = day.get("guide")
+        if ((isinstance(stops, list) and any(isinstance(p, dict) and p.get("reading") for p in stops))
+                or (isinstance(guide, dict) and guide.get("links"))):
+            claims.add("xiaohongshu")
+    return claims
+
+
+def check_core_research(trip, plan):
+    """A scoped consistency check, not a substitute for reading the underlying evidence."""
+    claims = _core_claims(trip)
+    rows = trip.get("source_coverage")
+    for row in rows if isinstance(rows, list) else []:
+        if (isinstance(row, dict) and row.get("status") in ("unavailable", "not_applicable")
+                and isinstance(row.get("platform"), str) and row["platform"] in claims):
+            raise ValueError("来源记录与行程实查内容冲突")
+    scope = plan.get("research_scope")
+    if scope is None and "core_checks" not in plan:
+        return  # Existing drafts predate this private record.
+    if scope in ("limited", "rebuild"):
+        if not isinstance(plan.get("scope_reason"), str) or not plan["scope_reason"].strip():
+            raise ValueError("范围缩减或旧稿重建须记录实际原因")
+        return
+    if scope != "full":
+        raise ValueError("请确认工作文件的研究范围")
+    checks = plan.get("core_checks")
+    for name in ("amap_points", "amap_route", "xhs_post", "xhs_comments"):
+        if not isinstance(checks, dict) or not isinstance(checks.get(name), str) or not checks[name].strip():
+            raise ValueError(f"完整攻略缺少本机实查摘要 {name}")
+    for platform, stage in (("amap", "spatial"), ("xiaohongshu", "experience")):
+        matches = [r for r in rows if isinstance(r, dict) and r.get("platform") == platform] if isinstance(rows, list) else []
+        if len(matches) != 1:
+            raise ValueError(f"完整攻略需唯一的 {platform} 来源记录")
+        r = matches[0]
+        refs = r.get("source_refs")
+        if (r.get("status") not in ("used", "degraded") or not isinstance(r.get("stages"), list)
+                or stage not in r["stages"] or not isinstance(refs, list) or not refs
+                or not all(isinstance(u, str) and _is_http_url(u) for u in refs)
+                or not isinstance(r.get("purpose"), str) or not r["purpose"].strip()
+                or not isinstance(r.get("checked_at"), str) or _as_date(r["checked_at"]) is None
+                or r["status"] == "degraded" and not (isinstance(r.get("note"), str) and r["note"].strip())):
+            raise ValueError(f"{platform} 实查与来源记录不一致，请核实后再交付完整攻略")
+
+
 def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
     """阻断空计划、缺坐标、重复 idx 和无效 transport 端点。"""
     errors: list[str] = []
@@ -254,6 +306,7 @@ def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
         errors.append("tripData.party_size 必须为正整数")
 
     source_coverage = trip.get("source_coverage")
+    claims = _core_claims(trip)
     seen_platforms: set[str] = set()
     if not isinstance(source_coverage, list):
         errors.append("tripData.source_coverage 必须为数组")
@@ -264,12 +317,14 @@ def check_v0(trip: dict[str, Any]) -> dict[str, Any]:
                 errors.append(f"{label} 必须为对象")
                 continue
             platform = item.get("platform")
-            if platform not in SOURCE_PLATFORM_STAGES:
+            if not isinstance(platform, str) or platform not in SOURCE_PLATFORM_STAGES:
                 errors.append(f"{label}.platform 不合法")
                 continue
             if platform in seen_platforms:
                 errors.append(f"{label}.platform 重复：{platform}")
             seen_platforms.add(platform)
+            if platform in claims and item.get("status") in ("unavailable", "not_applicable"):
+                errors.append(f"{label} 标为未使用，与行程中的 {platform} 实查记录冲突")
             if item.get("status") not in SOURCE_COVERAGE_STATUSES:
                 errors.append(f"{label}.status 不合法")
             stages = item.get("stages")
@@ -690,7 +745,7 @@ def check_v6(day: dict[str, Any]) -> dict[str, Any]:
     outdoor_pois = [
         p for p in pois
         if p.get("weather_sensitive") is True
-        or p.get("hike") or p.get("type") == "outdoor"
+        or p.get("hike") or p.get("ride") or p.get("type") == "outdoor"
         or any(k in (p.get("tags") or []) for k in ("outdoor", "户外", "露台", "天台", "观景"))
     ]
     if not outdoor_pois:
@@ -1356,7 +1411,7 @@ def check_v12(trip: dict[str, Any], as_of: date | None = None) -> dict[str, Any]
     has_weather_risk = bool(trip.get("weather_plan")) or any(
         isinstance(poi, dict) and (
             poi.get("weather_sensitive") is True
-            or poi.get("hike") or poi.get("type") == "outdoor"
+            or poi.get("hike") or poi.get("ride") or poi.get("type") == "outdoor"
             or any(tag in {"outdoor", "户外", "露台", "天台", "观景"} for tag in (poi.get("tags") or []))
         )
         for day_item in _day_variants(trip)

@@ -20,6 +20,7 @@ from check_plan import public_only, check_public_fields
 from render_checklist import all_days, variant_suffix
 from trip_bundle import js_data, schema, render_preparation, validate_prep
 from trip_slug import city_slug
+from process_env import child_env
 
 CONFIG = Path.home() / ".travel-planner/pages.json"
 SLUG = r"[0-9]{8}-[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -168,7 +169,7 @@ def check_preparation(trip, page, pair):
 
 
 def command(args, cwd=None, data=None):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = child_env("github") if args[0] in ("gh", "git") else child_env()
     env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", GH_HOST="github.com")
     try:
         p = subprocess.run(args, input=data, cwd=cwd, env=env, capture_output=True, timeout=45)
@@ -513,6 +514,21 @@ def publish(cfg, page, flat, requested=None, dry_run=False, *, prep_pair=None):
     print("离线备用下载", url + "offline_flat.html")
 
 
+def check_deployment(cfg):
+    """Check the target separately from the last deployment, without writing to Pages."""
+    target(cfg)
+    try:
+        state = api("repos/" + cfg["repository"] + "/pages/builds/latest")
+        status = state.get("status") if isinstance(state, dict) else None
+    except (PublicationError, ValueError):
+        status = None
+    if status == "built":
+        return "built"
+    if status in ("building", "queued"):
+        return "building"
+    return "errored" if status in ("errored", "failed") else "unknown"
+
+
 def main():
     parser = argparse.ArgumentParser(description="核对发布配置，或发布一对已经人工验收的旧版路书")
     parser.add_argument("--check", action="store_true", help="只读核实 Pages 配置和权限")
@@ -528,9 +544,11 @@ def main():
         if not cfg:
             raise PublicationError("本机未开启 Pages 同步")
         if args.check:
-            target(cfg)
-            state = api("repos/" + cfg["repository"] + "/pages/builds/latest")
-            print("已核实仓库、分支、写入权限与 Pages 来源", cfg["site"], state["status"])
+            status = check_deployment(cfg)
+            if status != "built":
+                parser.error("Pages 权限与来源已核实。最新部署" +
+                             {"errored": "失败", "building": "尚在进行", "unknown": "状态未知"}[status])
+            print("已核实仓库、分支、写入权限与 Pages 来源，最近一次部署成功")
             return
         page, flat = args.reviewed
         if any(p.is_symlink() or p.suffix != ".html" or not eligible(p, {}) for p in (page, flat)):

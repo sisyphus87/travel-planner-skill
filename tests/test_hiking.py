@@ -142,3 +142,71 @@ class Hiking(unittest.TestCase):
                         dict(track=[[30,120]]*6,marks=[0,1,5])):
             with self.subTest(fields=changes.keys()), self.assertRaises(ValueError):
                 check_hike(dict(self.poi,hike=dict(deepcopy(self.h),**changes)))
+
+    def test_activity_specific_references_and_offline_content(self):
+        six = "https://www.foooooot.com/trip.html?id=Demo_0123456789-"
+        for cycling, url, name in [(False, six, "六只脚"), (False,self.url,"两步路"),
+                                   (True, "https://www.imxingzhe.com/routes/123456", "行者"),
+                                   (True, six, "六只脚")]:
+            with self.subTest(cycling=cycling, name=name):
+                if cycling and "ride" not in self.poi:
+                    self.poi.update(type="outdoor_ride",ride=self.poi.pop("hike"))
+                self.h["reference"] = dict(self.ref,url=url)
+                self.prep["groups"][-2]["options"][1]["url"] = url
+                validate_bundle(self.trip, self.prep, self.plan)
+                md, page, flat = render(self.trip, prep=self.prep)
+                check_pair(page,flat)
+                for html in (md,page,flat):
+                    self.assertIn(name + " · ",html)
+                    self.assertIn("骑行路线" if cycling else "徒步路线",html)
+                    self.assertIn(self.ref["reason"],html)
+                self.assertIn('href="'+url+'"',page)
+                self.assertIn(url,md)
+                self.assertNotIn(url,flat)
+                self.assertNotIn("<script",flat)
+
+    def test_wrong_platform_ambiguous_and_unsafe_links(self):
+        from trip_bundle import https
+        xz = "https://www.imxingzhe.com/routes/123456"
+        six = "https://www.foooooot.com/trip.html?id=Demo_0123456789-"
+        for url in (six+"&token=hidden",six+"#foot",six+"?id=x",six.replace("id=","key="),
+                    six.replace("trip.","foot."),six.replace("Demo","%2FD"),six.replace("www.","user@www."),
+                    six.replace("Demo","\nDemo"),six.replace("com/","com:443/"),
+                    xz+"?share=private",xz+"/../search",xz.replace("123456","nearby"),xz+"#x",
+                    self.url+"?access=private","https://foooooot.com/", "https://www.2bulu.com/user"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    https(url)
+                with self.assertRaises(ValueError):
+                    check_hike(dict(self.poi,hike=dict(self.h,reference=dict(self.ref,url=url))))
+        for item in [dict(self.poi,ride=self.h),dict(type="outdoor_ride"),dict(type="outdoor_ride",ride=self.h,hike=self.h),
+                     dict(type="outdoor_ride",ride=dict(self.h,bulu=self.ref)),
+                     dict(type="outdoor_ride",ride=dict(self.h,reference=self.ref)),
+                     dict(type="hike",hike=dict(self.h,reference=dict(self.ref,url=xz))),
+                     dict(type="hike",hike=dict(self.h,reference=self.ref,bulu=self.ref))]:
+            with self.assertRaises(ValueError):
+                check_hike(item)
+
+    def test_cycling_sketch_and_real_track_stay_distinct(self):
+        self.poi.update(type="outdoor_ride",ride=self.poi.pop("hike"))
+        sketch=self.sketch()
+        with route_maps({self.h["title"]:sketch}):
+            for kind in ("walk","plan"):
+                sketch["lines"][0][0]=kind
+                with self.assertRaises(ValueError):
+                    hike_html(self.poi,online=True)
+            for kind,label in [("ride","实骑图概绘"),("cycle_plan","骑行规划")]:
+                sketch["lines"][0][0]=kind
+                for online in [True,False]:
+                    self.assertIn(label,hike_html(self.poi,online=online))
+            sketch["lines"]=[]
+            self.assertIn("骑行路段待核",hike_html(self.poi,online=True))
+            self.h.update(track=self.line,marks=[0,1,4])
+            self.assertIn("实骑轨迹简图",hike_html(self.poi,online=False))
+        self.trip["rechecks"]=[dict(item=kind,category=kind,status="verified",checked_at="2027-01-01",
+                                     recheck_at="2027-04-01",source="official",source_ref="https://example.org/")
+                               for kind in ("transport","opening","price")]
+        self.assertIn("weather",str(check_v12(self.trip)["errors"]))
+
+    def test_local_commute_is_not_a_route_card(self):
+        self.assertEqual(hike_html(dict(type="biking"),online=True),"")

@@ -67,16 +67,20 @@ def review(trip, prep, data):
                        "note": note, "category": g["category"]})
     questions = {q["id"]: q for q in prep["questions"] if is_active(q)}
     expect(set(unique(seq(data["answers"], "answers"))) == questions.keys(), "问题清单与当前版本不符")
+    unanswered = []
     for row in data["answers"]:
         obj(row, "id title text")
         expect(row["title"] == questions[row["id"]]["title"], "反馈问题标题不一致")
-        text(row["text"])
+        if not text(row["text"]).strip():
+            unanswered.append(row["id"])
+    required = [key for key in unanswered if questions[key].get("required")]
     handled = seq(data["handled"], "handled")
     allowed = {v["id"] for v in prep["events"] if is_active(v) and
                ("group" not in v or (records[v["group"]]["status"] != "skip" and is_active(groups[v["group"]])))}
     expect(len(handled) == len(set(handled)) and set(handled) <= allowed, "日历事项不匹配")
     return dict(kind="private_review", trip_id=prep["trip_id"], revision=prep["revision"],
                 exported=data["exported"], records=result, pending=pending, verify=verify, conflicts=conflicts,
+                unanswered=unanswered, pending_questions=required,
                 feedback=text(data["feedback"], 3000), answers=data["answers"], handled=handled,
                 instruction="仅供人工核对。已选不等于已订，提醒已处理不证明出票。按票面、日期与反馈核实后再更新原稿。")
 
@@ -97,6 +101,7 @@ def main():
             with os.fdopen(os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
                 json.dump(result, f, ensure_ascii=False, indent=2)
         print("待选择",len(result["pending"]),"待核对",len(result["verify"]),"改线后旧预订",len(result["conflicts"]))
+        print("未答问题", len(result["unanswered"]), "其中影响定稿", len(result["pending_questions"]))
         print("原始行程未修改，未创建或变更任何订单。")
     except (OSError, TypeError, AttributeError, KeyError, ValueError, RecursionError) as exc:
         cli.error(str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError)

@@ -294,3 +294,27 @@ class DomesticOTA(unittest.TestCase):
         group[0]["rows"]=[row]
         group[1]["rows"]=[dict(row,segments=row["segments"][:1])]
         self.assertFalse(ota.comparisons(group,dict(self.hotel,kind="train")))
+
+    def test_expired_products_are_not_expired_accounts(self):
+        for text in ("门票过期不可使用", "优惠券已失效", "expired offer", "里程积分额度已用完", "房券过期不退","普通价 200 元，会员价需要登录才能查看"):
+            self.assertEqual(ota.parse("meituan",self.hotel,{"data":text})["status"],"response",text)
+        for text in ("授权已失效", "Token expired", "invalid api key", "登录已过期","令牌错误","TOKEN_EXPIRED"):
+            self.assertEqual(ota.parse("ctrip",self.hotel,{"result":text})["status"],"reauthorize",text)
+
+    def test_protocol_errors_override_offer_prose(self):
+        for code,expected in [(401,"reauthorize"),(403,"access_denied"),(429,"quota"),(503,"upstream_error")]:
+            err={"code":code,"message":"体验模式 Token 已过期"}
+            for raw in (err,{"result":err},{"result":{"content":json.dumps(err)}}):
+                self.assertEqual(ota.parse("ctrip",self.hotel,raw)["status"],expected)
+        self.assertEqual(ota.parse("meituan",self.hotel,{"data":"尚未开售"})["status"],"not_on_sale")
+
+    def test_trial_never_stops_sequential_lookup(self):
+        for provider in ("meituan","ctrip"):
+            with patch.object(ota,"call",side_effect=[{"data":"体验模式，门票 100 元","result":{"content":"体验模式"}},
+                                                     {"data":{"itemList":[{"name":"示例酒店","ticketPrice":"120"}]}}]) as calls:
+                code,rows=self.cli("ticket","--providers",provider,"fliggy")
+                self.assertEqual([r["status"] for r in rows],["trial","ok"])
+                self.assertEqual(calls.call_count,2)
+                self.assertEqual(code,0)
+        with patch.object(ota,"call",return_value={"data":"体验模式，门票 100 元"}):
+            self.assertEqual(self.cli("ticket","--providers","meituan")[0],1)

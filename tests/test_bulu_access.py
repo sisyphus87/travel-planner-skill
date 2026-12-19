@@ -18,6 +18,9 @@ class BuluAccess(unittest.TestCase):
                 self.assertEqual(access.classify(prompt, details=True), state)
         self.assertEqual(access.classify("标题和缩略图"), "unknown")
         self.assertEqual(access.classify("", details=True), "ready")
+        self.assertEqual(access.classify("请登录后下载 GPS 轨迹", details=True), "ready")
+        self.assertEqual(access.classify("登录后下载，登录后查看详情", details=True), "login")
+        self.assertEqual(access.classify("登录后下载，当前环境正在被调试", details=True), "debug")
 
     def test_popup_never_releases_block_or_echoes_prompt(self):
         with patch.object(sys, "stdin", io.StringIO("当前环境正在被调试 PRIVATE")), \
@@ -35,3 +38,14 @@ class BuluAccess(unittest.TestCase):
             self.assertFalse(access.notify(access.MESSAGES["login"]))
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][0], "/usr/bin/osascript")
+
+    def test_platform_specific_handoff_preserves_stop_and_never_echoes(self):
+        for platform,name in (("sixfoot","六只脚"),("xingzhe","行者")):
+            with patch.object(sys,"stdin",io.StringIO("请登录 PRIVATE")), \
+                 patch.object(sys,"stdout",new_callable=io.StringIO) as out, \
+                 patch.object(sys,"argv",["bulu_access.py","--platform",platform]), \
+                 patch.object(access,"notify") as popup:
+                self.assertEqual(access.main(),2)
+                self.assertIn(name,json.loads(out.getvalue())["message"])
+                self.assertNotIn("PRIVATE",out.getvalue())
+                popup.assert_not_called()

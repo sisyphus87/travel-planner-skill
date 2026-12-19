@@ -84,6 +84,15 @@ class MapSearch(unittest.TestCase):
             self.assertEqual(req.call_count,2)
             self.assertEqual([r["status"] for r in report["results"]],["empty","quota","skipped"])
 
+    def test_http_denial_or_quota_stops_other_brands_without_echo(self):
+        from urllib.error import HTTPError
+        for code, expected in ((401,"authorization"),(403,"authorization"),(429,"quota")):
+            with patch.object(ota, "request", side_effect=HTTPError("https://example.org?key=private",code,"",{},None)) as req:
+                report = rental.nearby("private", "104,30")
+                self.assertEqual([r["status"] for r in report["results"]],[expected,"skipped","skipped"])
+                self.assertNotIn("private",json.dumps(report))
+                req.assert_called_once()
+
     def test_scoped_and_missing(self):
         with patch.object(ota, "request", side_effect=OSError("private")) as req:
             for args in [("", "104,30"),("test-key","30,104"),("test-key","104,30",0)]:

@@ -8,7 +8,13 @@ import math
 import re
 import sys
 import urllib.parse
-import urllib.request
+import http.client
+from urllib.error import HTTPError
+
+if __package__:
+    from . import ota
+else:
+    import ota
 from pathlib import Path
 from typing import Any
 
@@ -16,15 +22,63 @@ _DEPARTURE_RE = re.compile(r"机场|火车站|高铁站|(?:汽车)?车站|码头
 
 
 def load_amap_key() -> str:
-    env = __import__("os").environ.get("AMAP_MCP_KEY") or __import__("os").environ.get("MCP_AMAP_API_KEY")
-    if env:
-        return env.strip()
-    cfg = Path.home() / ".travel-planner" / "config"
-    if cfg.exists():
-        for line in cfg.read_text().splitlines():
-            if line.startswith("AMAP_MCP_KEY="):
-                return line.split("=", 1)[1].strip()
-    raise SystemExit("未找到 AMAP_MCP_KEY")
+    try:
+        key = ota.credentials()["amap"]
+    except (OSError, ValueError):
+        raise SystemExit("高德配置不可读，请核对文件、所有者和权限 600") from None
+    if not key:
+        raise SystemExit("未找到高德 Web 服务凭据")
+    return key
+
+
+class NoRoute(RuntimeError):
+    """Only an explicit empty route can trigger a different mode."""
+
+
+def _service_error(code):
+    return RuntimeError({
+        "reauthorize": "高德凭据未通过",
+        "access_denied": "高德接口权限不足",
+        "quota": "高德限额或限流",
+    }.get(ota.amap_error(code), "高德接口调用失败"))
+
+
+def _route_data(url, cycling=False):
+    try:
+        rest = ota.request(url, timeout=20)
+    except HTTPError as exc:
+        raise _service_error(exc.code) from None
+    except (OSError, http.client.HTTPException):
+        raise RuntimeError("高德网络异常或超时") from None
+    except (ValueError, TypeError):
+        raise RuntimeError("高德响应格式异常") from None
+    if not isinstance(rest, dict):
+        raise RuntimeError("高德响应格式异常")
+    if cycling and "errcode" in rest:
+        if str(rest["errcode"]) != "0":
+            raise _service_error(rest["errcode"])
+        rest = {"route": rest.get("data")}
+    elif str(rest.get("status")) != "1" or str(rest.get("infocode", "10000")) != "10000":
+        raise _service_error(rest.get("infocode"))
+    if not isinstance(rest.get("route"), dict):
+        raise RuntimeError("高德响应缺少路线")
+    return rest
+
+
+def _first(rest, field):
+    routes = rest["route"].get(field)
+    if routes == [] or (routes is None and str(rest.get("count")) == "0"):
+        raise NoRoute("高德未返回此方式的路线")
+    if not isinstance(routes, list) or not routes or not isinstance(routes[0], dict):
+        raise RuntimeError("高德响应缺少路线明细")
+    return routes[0]
+
+
+def _duration(route):
+    seconds = int(route["duration"])
+    if seconds <= 0:
+        raise RuntimeError("高德缺少有效时长")
+    return math.ceil(seconds / 60)
 
 
 def get_loc(obj: dict[str, Any] | None) -> tuple[float, float] | None:
@@ -147,17 +201,18 @@ def amap_direction(
     dest: tuple[float, float],
     city: str,
 ) -> dict[str, Any]:
-    modes_try = [mode]
-    for m in ("walking", "biking", "transit", "driving"):
-        if m not in modes_try:
-            modes_try.append(m)
-    last_err: Exception | None = None
-    for try_mode in modes_try:
+    # Only compare plausible alternatives when the provider confirms no route.
+    distance = haversine_m(origin, dest)
+    alternatives = [m for m, limit in (("walking", 1500), ("biking", 4000),
+                                        ("transit", 80000), ("driving", math.inf)) if distance < limit]
+    for candidate in dict.fromkeys([mode, *alternatives]):
         try:
-            return _fetch_direction(key, try_mode, origin, dest, city)
-        except Exception as e:
-            last_err = e
-    raise RuntimeError(f"高德无路线: {origin} -> {dest}: {last_err}")
+            return _fetch_direction(key, candidate, origin, dest, city)
+        except NoRoute:
+            continue
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, IndexError):
+            raise RuntimeError("高德路线字段无效") from None
+    raise NoRoute("高德未返回适用的酒店接驳路线")
 
 
 def _fetch_direction(
@@ -169,17 +224,12 @@ def _fetch_direction(
 ) -> dict[str, Any]:
     o = f"{origin[0]},{origin[1]}"
     d = f"{dest[0]},{dest[1]}"
+    params = dict(key=key, origin=o, destination=d)
     if mode == "transit":
-        url = (
-            f"https://restapi.amap.com/v3/direction/transit/integrated"
-            f"?key={key}&origin={o}&destination={d}&city={urllib.parse.quote(city)}"
-        )
-        rest = json.loads(urllib.request.urlopen(url, timeout=20).read())
-        transits = rest.get("route", {}).get("transits") or []
-        if not transits:
-            raise RuntimeError(f"无公交方案: {o} -> {d}")
-        t0 = transits[0]
-        duration_min = max(1, int(int(t0.get("duration", 0)) / 60))
+        url = "https://restapi.amap.com/v3/direction/transit/integrated?" + urllib.parse.urlencode(dict(params, city=city))
+        rest = _route_data(url)
+        t0 = _first(rest, "transits")
+        duration_min = _duration(t0)
         distance_m = int(t0.get("distance", 0))
         path = extract_transit_polyline(rest)
         cost = float(t0.get("cost", 0) or 0)
@@ -193,24 +243,18 @@ def _fetch_direction(
             "fare_per_person": cost if cost > 0 else None,
             "transit_summary": transit_desc,
         }
-    endpoint = {
-        "walking": "walking",
-        "driving": "driving",
-        "biking": "bicycling",
-    }.get(mode, "driving")
-    url = f"https://restapi.amap.com/v3/direction/{endpoint}?key={key}&origin={o}&destination={d}"
-    rest = json.loads(urllib.request.urlopen(url, timeout=20).read())
-    paths = rest.get("route", {}).get("paths") or []
-    if not paths:
-        raise RuntimeError(f"高德无路线: {mode} {o} -> {d}")
-    p0 = paths[0]
-    duration_min = max(1, int(int(p0.get("duration", 0)) / 60))
+    endpoint = {"walking": "v3/direction/walking", "driving": "v3/direction/driving",
+                "biking": "v4/direction/bicycling"}[mode]
+    url = f"https://restapi.amap.com/{endpoint}?" + urllib.parse.urlencode(params)
+    rest = _route_data(url, cycling=mode == "biking")
+    p0 = _first(rest, "paths")
+    duration_min = _duration(p0)
     distance_m = int(p0.get("distance", 0))
     path = extract_walking_polyline(rest)
     taxi = p0.get("taxi_cost") or rest.get("route", {}).get("taxi_cost")
     fare_fixed = float(taxi) if taxi else 0.0
     return {
-        "mode": mode if mode != "biking" else "biking",
+        "mode": mode,
         "duration_min": duration_min,
         "distance_m": distance_m,
         "path": path,
@@ -326,31 +370,17 @@ def finalize_route(
     dest: tuple[float, float],
     city: str,
 ) -> dict[str, Any]:
-    """步行过久改骑行/公交；缺 polyline 时用步行/驾车路网补 path（不改变已选 mode）。"""
+    """Never fill geometry from another travel mode or suppress a service error."""
     if route.get("mode") == "walking" and route.get("duration_min", 0) > 25:
-        dist_m = haversine_m(origin, dest)
-        next_mode = "biking" if dist_m < 4000 else "transit"
-        try:
-            route = amap_direction(key, next_mode, origin, dest, city)
-        except Exception:
-            if next_mode == "biking":
-                try:
-                    route = amap_direction(key, "transit", origin, dest, city)
-                except Exception:
-                    pass
-    path = route.get("path") or []
-    if len(path) < 3:
-        try:
-            walk = _fetch_direction(key, "walking", origin, dest, city)
-            if len(walk.get("path") or []) >= 2:
-                route["path"] = walk["path"]
-                if route.get("source") == "amap-rest-api":
-                    pass
-        except Exception:
-            pass
-    if len(route.get("path") or []) < 3:
-        drive = _fetch_direction(key, "driving", origin, dest, city)
-        route["path"] = drive.get("path") or route.get("path")
+        distance = haversine_m(origin, dest)
+        options = ["biking", "transit"] if distance < 4000 else ["transit"]
+        for mode in options:
+            try:
+                return _fetch_direction(key, mode, origin, dest, city)
+            except NoRoute:
+                continue
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError, IndexError):
+                raise RuntimeError("高德路线字段无效") from None
     return route
 
 
@@ -509,9 +539,12 @@ def main() -> int:
         ap.error("请明确指定 --in-place 或 --output；脚本不会默认覆盖输入文件")
     key = load_amap_key()
     trip = json.loads(args.trip_json.read_text(encoding="utf-8"))
-    n = add_legs(trip, key)
-    if args.repair:
-        n += repair_hotel_legs(trip, key)
+    try:
+        n = add_legs(trip, key)
+        if args.repair:
+            n += repair_hotel_legs(trip, key)
+    except (RuntimeError, ValueError) as exc:
+        ap.error(str(exc) if isinstance(exc, RuntimeError) else "请核对人数、坐标与接驳字段")
     out = args.trip_json if args.in_place else args.output
     assert out is not None
     out.write_text(json.dumps(trip, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

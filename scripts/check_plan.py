@@ -22,7 +22,7 @@ else:
     from render_guides import comparison_link, guide_slots
 
 
-PRIVATE = {"hotel_candidates", "hotel_shortlist", "review_evidence", "negative_reviews",
+PRIVATE = {"scope_reason", "research_scope", "core_checks", "pending_questions", "unanswered", "hotel_candidates", "hotel_shortlist", "review_evidence", "negative_reviews",
            "planning_notes", "selection_history", "internal_checks", "decision_log",
            "pending_decisions", "retired_names", "stay_choices", "stay_groups", "route_options",
            "rental_choices", "rental_options", "rental_candidates", "ledger", "records", "feedback", "answers"}
@@ -102,7 +102,7 @@ def public_only(value):
             raise ValueError("天气接口仅允许公开 HTTPS 地址加 /weather，本机测试可用回环端口，不含密钥、查询串或片段")
         if any(_weather_field(k) for k in value):
             raise ValueError("行程不可包含和风凭据，请在托管站点单独配置天气")
-        if any(str(k).lower() in {"qweather", "amap_mcp_key", "amap_web_key", "private_key", "jwt", "authorization"} for k in value):
+        if any(str(k).lower() in {"qweather", "amap_mcp_key", "mcp_amap_api_key", "amap_web_key", "private_key", "jwt", "authorization"} for k in value):
             raise ValueError("行程不可含天气或地图凭据")
         if any(str(k).lower().replace("_", "") in {
                 "memberno", "entno", "priceuniqueflag", "priceidentity", "rentermobile",

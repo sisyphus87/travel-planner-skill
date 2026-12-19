@@ -9,6 +9,7 @@ import json
 import math
 import re
 from urllib.parse import quote, urlencode
+from urllib.error import HTTPError
 
 if __package__:
     from . import ota
@@ -63,6 +64,11 @@ def candidates(pois, brand, origin, radius):
     return sorted(rows, key=lambda r: r["straight_line_m"])
 
 
+def _api_status(code):
+    reason = ota.amap_error(code)
+    return "authorization" if reason in ("reauthorize", "access_denied") else reason
+
+
 def nearby(key, location, radius=5000, brands=BRANDS, limit=3):
     origin = point(location)
     if not key or not 1 <= radius <= 50000 or not 1 <= limit <= 20:
@@ -84,15 +90,16 @@ def nearby(key, location, radius=5000, brands=BRANDS, limit=3):
             raw = ota.request("https://restapi.amap.com/v3/place/around?" + params, timeout=15)
             code = str(raw.get("infocode"))
             if raw.get("status") != "1" or code != "10000":
-                entry["status"] = ("quota" if code in {"10003","10004","10010","10014"} else
-                                   "authorization" if code in {"10001","10002","10005","10006","10007","10009","10012"}
-                                   else "api_error")
+                entry["status"] = _api_status(code)
                 stop = True
                 continue
             if not isinstance(raw.get("pois"), list):
                 raise ValueError()
             rows = candidates(raw["pois"], brand, origin, radius)
             entry.update(status="ok" if rows else "empty", rows=rows[:limit])
+        except HTTPError as exc:
+            entry["status"] = _api_status(exc.code)
+            stop = True
         except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError):
             entry["status"] = "request_failed"
             stop = True

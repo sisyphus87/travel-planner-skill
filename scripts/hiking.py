@@ -1,9 +1,10 @@
-"""Render one self-contained hiking figure at the start of a walking leg."""
+"""Validate and render a hiking or outdoor cycling route at its starting point."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from html import escape
 import math
 import re
+from urllib.parse import urlsplit
 
 if __package__:
     from . import terrain
@@ -12,49 +13,77 @@ else:
 
 # Only canonical public track pages, including single/double escaped base64.
 TRACK_URL = re.compile(r"https://(?:www\.)?2bulu\.com/track/t-(?:[A-Za-z0-9_+=-]|%(?:25)?(?:2[BbFf]|3[Dd]))+\.htm")
+# Only a public detail page can be linked. Sixfoot uses its opaque id as the only query.
+PLATFORMS = {"bulu": "两步路", "xingzhe": "行者", "sixfoot": "六只脚"}
+PRIORITY = {"hike": ("bulu", "sixfoot"), "cycling": ("xingzhe", "sixfoot")}
+DETAILS = {
+    "bulu": TRACK_URL,
+    "xingzhe": re.compile(r"https://www\.imxingzhe\.com/routes/[1-9][0-9]{0,19}"),
+    "sixfoot": re.compile(r"https://www\.foooooot\.com/trip\.html\?id=[A-Za-z0-9_-]{16}"),
+}
 RETURN = {"往返": "末站折返，原路回起点", "环线": "沿环线回到起点", "穿越": "末站结束，另接返程"}
 
 
 def _text(value, limit):
     if (not isinstance(value, str) or not value.strip() or len(value) > limit or
             re.search(r"://|[<>\x00-\x1f]|(?:cookie|token|signature|session)\s*[:=]", value, re.I)):
-        raise ValueError("徒步图文字须简短，不含链接、标签或凭据")
+        raise ValueError("路线图文字须简短，不含链接、标签或凭据")
+
+
+def platform(url):
+    if isinstance(url, str) and len(url) <= 512:
+        return next((p for p, pattern in DETAILS.items() if pattern.fullmatch(url)), None)
+    return None
+
+
+def check_outdoor_link(url):
+    host = (urlsplit(url).hostname or "").rstrip(".")
+    if any(host == d or host.endswith("."+d) for d in ("2bulu.com", "imxingzhe.com", "foooooot.com")):
+        if not platform(url):
+            raise ValueError("户外平台仅接受单条公开路线详情，移除分享参数和凭据")
 
 
 def check_hike(poi):
-    if "hike" not in poi and poi.get("type") != "hike":
+    cycling = poi.get("type") == "outdoor_ride"
+    if (not cycling and "ride" in poi) or (cycling and "hike" in poi):
+        raise ValueError("户外骑行请用 outdoor_ride 与 ride，不与徒步路线混填")
+    if not cycling and "hike" not in poi and poi.get("type") != "hike":
         return
-    h = poi.get("hike")
+    field = "ride" if cycling else "hike"
+    h = poi.get(field)
     required = {"title", "mode", "stops", "basis"}
-    if not isinstance(h, dict) or not required <= h.keys() <= required | {"track", "marks", "bulu"}:
-        raise ValueError("徒步起点必须有 hike 路线图，填写 title、mode、stops、basis")
+    if not isinstance(h, dict) or not required <= h.keys() <= required | {"track", "marks", "bulu", "reference"}:
+        raise ValueError(f"徒步或户外骑行起点必须有 {field} 路线图，填写 title、mode、stops、basis")
     _text(h["title"], 60)
     _text(h["basis"], 180)
     mode, stops = h["mode"], h["stops"]
     if not isinstance(mode, str) or mode not in RETURN or not isinstance(stops, list) or not 2 <= len(stops) <= 12:
-        raise ValueError("徒步图需要往返、环线或穿越及 2–12 个有序节点")
+        raise ValueError("路线图需要往返、环线或穿越及 2–12 个有序节点")
     for name in stops:
         _text(name, 40)
     if (mode == "环线" and len(stops) < 3 or stops[0].strip() == stops[-1].strip() or
             any(a.strip() == b.strip() for a, b in zip(stops, stops[1:]))):
-        raise ValueError("徒步节点请按去程或环线顺序写，不重复起点或连续节点")
-    if "bulu" in h:
-        ref = h["bulu"]
+        raise ValueError("路线节点请按去程或环线顺序写，不重复起点或连续节点")
+    if "bulu" in h and ("reference" in h or cycling):
+        raise ValueError("bulu 仅供旧版徒步稿单独使用")
+    if "reference" in h or "bulu" in h:
+        ref = h.get("reference", h.get("bulu"))
         if not isinstance(ref, dict) or set(ref) != {"title", "url", "reason"}:
-            raise ValueError("两步路推荐需含原题、原链和推荐理由")
+            raise ValueError("户外推荐需含原题、原链和推荐理由")
         _text(ref["title"], 100)
         _text(ref["reason"], 180)
-        if not isinstance(ref["url"], str) or len(ref["url"]) > 512 or not TRACK_URL.fullmatch(ref["url"]):
-            raise ValueError("两步路仅接受公开 HTTPS 轨迹详情链接，去掉查询参数和分享凭据")
+        allowed = ("bulu",) if "bulu" in h else PRIORITY["cycling" if cycling else "hike"]
+        if platform(ref["url"]) not in allowed:
+            raise ValueError("仅接受" + "或".join(PLATFORMS[p] for p in allowed) + "公开路线详情原链")
     if "track" not in h and "marks" not in h:
         return
     line, marks = h.get("track"), h.get("marks")
     if not isinstance(line, list) or not 5 <= len(line) <= 1000:
-        raise ValueError("实走轨迹需提供 5–1000 个公开轨迹点；缺轨迹请只列节点")
+        raise ValueError("实测轨迹需提供 5–1000 个公开轨迹点；缺轨迹请只列节点")
     for point in line:
         if not (isinstance(point, list) and len(point) == 2 and
                 all(type(v) in (int, float) for v in point) and 73 <= point[0] <= 136 and 3 <= point[1] <= 54):
-            raise ValueError("徒步轨迹点只接受国内 WGS84 经纬度二元组")
+            raise ValueError("户外轨迹点只接受国内 WGS84 经纬度二元组")
     loop = mode == "环线"
     if (not isinstance(marks, list) or len(marks) != len(stops) or
             any(type(i) is not int or not 0 <= i < len(line) for i in marks) or
@@ -88,7 +117,7 @@ def _pins(points):
                 used.append((a,b))
                 break
         else:
-            raise ValueError("徒步节点过密，请合并相邻标注")
+            raise ValueError("路线节点过密，请合并相邻标注")
     return used
 
 
@@ -138,7 +167,7 @@ _maps = ContextVar("hiking_maps", default={})
 @contextmanager
 def route_maps(maps):
     if not isinstance(maps, dict):
-        raise ValueError("徒步图索引须按路线名组织")
+        raise ValueError("路线图索引须按路线名组织")
     token = _maps.set(maps)
     try:
         yield
@@ -146,37 +175,38 @@ def route_maps(maps):
         _maps.reset(token)
 
 
-def _graphic(h):
+def _graphic(h, cycling):
     if "track" in h:
-        return _diagram(h), "轨迹简图 · 北向上", RETURN[h["mode"]]
+        return _diagram(h), ("实骑轨迹简图 · 北向上" if cycling else "轨迹简图 · 北向上"), RETURN[h["mode"]]
     maps = _maps.get()
     title = h["title"]
     key = title if title in maps else title.split(" · ")[-1]
     if key not in maps:
         return "", "路线图待核 · 仅列途经点", RETURN[h["mode"]]
     m = maps[key]
-    caption = terrain.validate(m, h, _text)
+    caption = terrain.validate(m, h, _text, cycling=cycling)
     if m.get("key", key) != key:
-        raise ValueError("徒步图索引与路线名不一致")
+        raise ValueError("路线图索引与路线名不一致")
     legend = escape(m["legend"])+"<br>" if m.get("legend") else ""
     return terrain.diagram(m, _direction), legend+caption+" · 北向上", m.get("ret") or RETURN[h["mode"]]
 
 
 def hike_html(poi, *, online):
     check_hike(poi)
-    if "hike" not in poi:
+    cycling = "ride" in poi
+    h = poi.get("ride") or poi.get("hike")
+    if not h:
         return ""
-    h = poi["hike"]
-    graphic, caption, back = _graphic(h)
+    activity = "骑行" if cycling else "徒步"
+    graphic, caption, back = _graphic(h, cycling)
     stops = "".join(f'<li><span>{n}</span>{escape(s)}</li>' for n,s in enumerate(h["stops"],1))
     ref = ""
-    if "bulu" in h:
-        r = h["bulu"]
-        title = "两步路 · " + escape(r["title"])
+    if r := h.get("reference") or h.get("bulu"):
+        title = PLATFORMS[platform(r["url"])] + " · " + escape(r["title"])
         label = (f'<a href="{escape(r["url"])}" target="_blank" rel="noopener noreferrer">{title} ↗</a>'
                  if online else f'<strong>{title}</strong>')
         ref = f'<div class="hike-ref">{label}<div>{escape(r["reason"])}</div></div>'
-    return (f'<figure class="hike"><figcaption>徒步路线 · {h["mode"]}<strong>{escape(h["title"])}</strong></figcaption>'
+    return (f'<figure class="hike"><figcaption>{activity}路线 · {h["mode"]}<strong>{escape(h["title"])}</strong></figcaption>'
             f'<div class="hike-body"><div>{graphic}<small>{caption} · 不作导航</small></div>'
             f'<ol>{stops}</ol></div><div class="hike-return">{escape(back)}</div>'
             f'<div class="hike-basis">{escape(h["basis"])}</div>{ref}</figure>')

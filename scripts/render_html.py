@@ -107,7 +107,7 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=
         if context:
             components += f'<template id="context-{i}{suffix}">{context}</template>'
         for poi in day.get("pois", []):
-            if poi.get("hike"):
+            if poi.get("hike") or poi.get("ride"):
                 slot = f'd{i}-p{int(poi["idx"])}'
                 components += f'<template id="hike-{slot}{suffix}">{hike_html(poi, online=True)}</template>'
         for idx, items in guide_slots(day).items():
