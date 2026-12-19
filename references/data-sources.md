@@ -123,7 +123,7 @@
 
 ### 5. 美团攻略
 
-[美团候选研究](meituan-guide-research.md)负责初选，[餐饮规则](meal-recommendations.md)决定是否推荐。
+全城风味先按城市查小红书实访与攻略，按需用点点 `city_food` 补充线索。每日餐次由[美团候选研究](meituan-guide-research.md)协助初选，[餐饮规则](meal-recommendations.md)决定是否推荐。
 
 适合：
 

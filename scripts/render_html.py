@@ -114,7 +114,7 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=
             if items:
                 slot = str(i) if idx is None else f"d{i}-p{int(idx)}"
                 components += f'<template id="guide-{slot}{suffix}">{slot_html(items, interactive=True)}</template>'
-    if any(p.get("reading") for d in all_days(trip) for p in d.get("pois", [])):
+    if trip.get("food_readings") or any(p.get("reading") for d in all_days(trip) for p in d.get("pois", [])):
         components += (ASSETS / "reading.html").read_text(encoding="utf-8")
     fragments = {
         "{{BOOK_SHARED}}": ("window.travelSchema="+js_data(schema(prep))+";\n"+asset("companion.js")) if prep else "",

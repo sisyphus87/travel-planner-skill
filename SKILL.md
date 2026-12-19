@@ -21,7 +21,8 @@ description: 默认用于中国大陆行程编排、初版路书与行前准备�
 | 住区、酒店、真实评价、交通票价 | [酒店筛选](references/hotel-planning.md) · [国内 OTA](references/domestic-ota.md)。已选与已订分开 |
 | 自驾和取还车 | [网点和接驳](references/rental.md)。无需租车比价估算 |
 | 徒步、登山、穿越或户外骑行 | [路线资料与制图](references/hiking.md)。徒步先两步路，户外骑行先行者，备选均为六只脚 |
-| 景点、接驳、餐饮、天气或临场调整 | [按问题查证](planning-guide.md#research)。单项只核相关能力 |
+| 城市美食合集与每日餐厅 | [先按城市查小红书](references/meal-recommendations.md)，全城风味含无店食物和同菜多店。每日餐次另按路线选店，高德只导航具体分店 |
+| 景点、接驳、天气或临场调整 | [按问题查证](planning-guide.md#research)。单项只核相关能力 |
 | 续改、回传、记账与预订 | [变更范围](references/multi-turn-protocol.md) · [手动回传](references/preparation.md#review)。只重查变更、失效和新增项 |
 | 生成、换肤或发布 | [构建与验收](references/user-playbook.md) · [发布](references/deployment.md)。旧稿另存，核对实际线上结果 |
 | 安装、升级、排错 | [配置](references/setup-guide.md)。只在需要时展开 |

@@ -21,23 +21,26 @@ function setupNotes(){
  const sub=dlg.querySelector('.note-meta'),copy=dlg.querySelector('[data-copy]'),message=dlg.querySelector('[role=status]');
  let from=null;
  function openCard(trigger) {
-  const idx=Number(trigger.dataset.reading),p=D.days[currentDay-1]?.pois.find(p=>p.idx===idx),r=p?.reading;
+  const idx=Number(trigger.dataset.reading);
+  const food=trigger.hasAttribute('data-food-note');
+  const p=food?D.food_readings?.[Number(trigger.dataset.foodNote)]:D.days[currentDay-1]?.pois.find(p=>p.idx===idx);
+  const r=p?.reading;
   if(!r||trigger.getAttribute('href')!==noteApp(r.note_id))return;
   from=trigger;
-  dlg.querySelector('.note-place').textContent='小红书 · '+p.name;
+  dlg.querySelector('.note-place').textContent='小红书 · '+(food?p.city+'美食':p.name);
   head.textContent=r.title;
   sub.textContent=r.date.replaceAll('-','.')+' 发布'+(r.likes!=null?'　·　'+r.likes+' 赞（'+r.asof+' 记录）':'');
   dlg.querySelector('.note-reason').textContent=r.reason;
   dlg.querySelector('[data-app]').href=noteApp(r.note_id);
-  const code=document.getElementById('qr-d'+currentDay+'-p'+idx+(typeof variantSuffix==='function'?variantSuffix(D.days[currentDay-1]):''));
+  const code=food?null:document.getElementById('qr-d'+currentDay+'-p'+idx+(typeof variantSuffix==='function'?variantSuffix(D.days[currentDay-1]):''));
   dlg.querySelector('.note-scan').hidden=!code;
   dlg.querySelector('.note-code').replaceChildren(...(code?[code.content.cloneNode(true)]:[]));
   message.textContent='若未唤起 App，可复制原题到小红书查找。';
   if(!dlg.open){if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','')}
   dlg.scrollTop=0;
  }
- document.getElementById('day-panel').addEventListener('click',ev=>{
-  const trigger=ev.target.closest('a[data-reading]');
+ for(const area of document.querySelectorAll('#day-panel,#food-panel'))area.addEventListener('click',ev=>{
+  const trigger=ev.target.closest('a[data-reading],a[data-food-note]');
   if(!trigger)return;
   if(!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent))ev.preventDefault();
   openCard(trigger);

@@ -89,3 +89,62 @@ test('reviewed reading on mobile, desktop and script-free pages',async t=>{
     await page.close()
   }
 })
+
+test('city food is independent of the day, with or without a station reading',async t=>{
+  const sample=fixture.slice(0,fixture.indexOf("d=trip["))+`
+trip['food_guide'] += [dict(city='海城',dish='椰子',category='鲜果',intro='椰水清甜',tip='喝完刮嫩肉')]
+trip['food_readings']=[dict(city='海城',reading=dict(note_id='1234567890abcdef12345678',
+  label='早市挑鲜果',title='海城 & 早市',date='2026-05-12',reason='比较两种椰子的口感。'))]
+trip['days'][0]['meals']['dinner']['main']['city']='海城'
+print(render(trip)[1])
+`
+  const html=execFileSync('python3',['-B','-c',sample],{cwd:root,encoding:'utf8',maxBuffer:2_000_000})
+  const chrome=process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  const browser=await chromium.launch(existsSync(chrome)?{executablePath:chrome}:{})
+  t.after(()=>browser.close())
+  for(const device of ['desktop','iPhone','noscript']){
+    const page=await browser.newPage({userAgent:device,viewport:{width:device==='desktop'?1100:320,height:810},
+      offline:true,javaScriptEnabled:device!=='noscript',reducedMotion:'reduce'})
+    page.setDefaultTimeout(5000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.setContent(html)
+    if(device==='noscript'){
+      assert.match(await page.locator('.fd-offline:visible').textContent(),/海城 & 早市/)
+      assert.equal(await page.locator('.fd-offline a').count(),0)
+      await page.close()
+      continue
+    }
+    await page.evaluate(()=>document.addEventListener('click',e=>{
+      const a=e.target.closest('a[data-food-note]')
+      if(a){window.jump=[a.getAttribute('href'),e.defaultPrevented];e.preventDefault()}
+    }))
+    await page.locator('#food-trigger').click()
+    await page.locator('#fd-kind').selectOption('正餐')
+    const pot=page.locator('.fd-row:visible').filter({hasText:'川味火锅'})
+    assert.equal(await pot.count(),1)
+    assert.equal(await pot.locator('.fd-store').count(),2)
+    assert.equal(await page.locator('[data-food-note]:visible').count(),0)
+    await page.locator('#fd-city').selectOption('海城')
+    assert.equal(await page.locator('#fd-kind').isVisible(),false)
+    assert.equal(await page.locator('#fd-count').textContent(),'1 种风味')
+    assert.equal(await page.locator('.fd-row:visible a').count(),0)
+    assert.match(await page.locator('.fd-row:visible').textContent(),/喝完刮嫩肉/)
+    assert.equal(await page.locator('[data-food-note]').getAttribute('target'),'_blank')
+    await page.locator('[data-food-note]').click()
+    assert.deepEqual(await page.evaluate(()=>window.jump),['xhsdiscover://item/1234567890abcdef12345678',device==='desktop'])
+    assert.equal(await page.locator('#note-reader[open] h2').textContent(),'海城 & 早市')
+    assert.equal(await page.locator('.note-scan').isVisible(),false)
+    await page.locator('[data-dismiss]').click()
+    await page.locator('#fd-city').selectOption('成都')
+    await page.locator('#fd-close').click()
+    const btn=page.locator('.meal-leg[data-city="海城"] .fd-switch').first()
+    await btn.click()
+    assert.equal(await page.locator('#fd-city').inputValue(),'海城')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+    await page.locator('#fd-close').click()
+    assert.ok(await btn.evaluate(el=>el===document.activeElement))
+    assert.deepEqual(errors,[])
+    await page.close()
+  }
+})

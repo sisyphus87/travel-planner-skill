@@ -7,7 +7,7 @@ const runtime = resolve(require('node:os').homedir(), '.cache/codex-runtimes/cod
 const {chromium} = require(require.resolve('playwright', {paths:[__dirname, runtime]}))
 const [tripPath, interactive, flat] = process.argv.slice(2)
 
-function inspect({days, retired, staticPage}) {
+function inspect({days, retired, staticPage, nonStores}) {
   const errors = []
   const all = (selector, parent = document) => Array.from(parent.querySelectorAll(selector))
   const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
@@ -140,7 +140,8 @@ function inspect({days, retired, staticPage}) {
         const meal = day.meals?.[slot]
         if (!meal?.main) continue
         for (const m of [meal.main,meal.alt]) {
-          if (Number.isFinite(m?.lng) && Number.isFinite(m.lat) && !take(coords,m)) fail(slot+' 餐厅导航缺失或坐标不符')
+          if (m?.name?.trim() && !m.area_only && !nonStores.includes(m.name.trim()) &&
+              Number.isFinite(m.lng) && Number.isFinite(m.lat) && !take(coords,m)) fail(slot+' 餐厅导航缺失或坐标不符')
         }
       }
       if (coords.length) fail('残留餐厅导航')
@@ -150,7 +151,7 @@ function inspect({days, retired, staticPage}) {
 }
 
 // Use the public data as the reference, including cities that share branch names.
-function inspectFood({trip, staticPage, retired}) {
+function inspectFood({trip, staticPage, retired, nonStores}) {
   const errors = []
   const groups = [...document.querySelectorAll('.fd-city')]
   const toggle = document.getElementById('food-trigger')
@@ -163,61 +164,96 @@ function inspectFood({trip, staticPage, retired}) {
     if (panel.hidden || !panel.getClientRects().length) errors.push('无法展开本地美食')
     if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('美食列表横向溢出')
   }
-  const cityGroup = city => groups.find(g => g.dataset.city === city)
+  function byText(root, selector, text) {
+    return [...(root?.querySelectorAll(selector) || [])].find(el => el.textContent === text.trim())
+  }
+  const cityGroup = city => groups.find(g => g.dataset.city === city.trim())
+  const select = document.getElementById('fd-city')
+  const kind = document.getElementById('fd-kind')
   for (const group of groups) {
-    if (retired.some(s => s && group.textContent.includes(s))) errors.push('美食索引残留撤销项')
+    if (retired.some(s => s && group.textContent.includes(s))) errors.push('美食合集残留撤销项')
+    if (staticPage) continue
+    if (select) {
+      select.value = group.dataset.city
+      select.dispatchEvent(new Event('change'))
+    }
+    const cards = [...group.querySelectorAll('.fd-row')]
+    if (!group.getClientRects().length || cards.some(c => c.hidden) ||
+        groups.some(other => other !== group && !other.hidden)) errors.push('全城美食展示不完整或串城')
+    if (document.documentElement.scrollWidth > innerWidth + 1) errors.push('美食合集横向溢出')
+    for (const category of new Set(cards.map(c => c.dataset.kind))) {
+      kind.value = category
+      kind.dispatchEvent(new Event('change'))
+      if (cards.some(c => c.hidden === (c.dataset.kind === category))) errors.push('美食类别筛选不符')
+    }
+    kind.value = ''
+    kind.dispatchEvent(new Event('change'))
     for (const a of group.querySelectorAll('a')) {
+      if (a.hasAttribute('data-food-note')) {
+        const item = trip.food_readings?.[Number(a.dataset.foodNote)]
+        if (item?.city.trim() !== group.dataset.city ||
+            a.getAttribute('href') !== 'xhsdiscover://item/'+item.reading.note_id)
+          errors.push('城市美食选读不符')
+        continue
+      }
       const url = new URL(a.href)
-      if (url.origin !== 'https://uri.amap.com' || !['/navigation','/search'].includes(url.pathname) ||
-          url.searchParams.get('callnative') !== '1') errors.push('美食外链不是高德导航或搜索')
-      if (url.pathname === '/search' && (url.searchParams.get('city') !== group.dataset.city ||
-          !url.searchParams.get('keyword'))) errors.push('美食搜索城市或关键词错误')
+      const name = a.closest('.fd-store')?.querySelector('.fd-name')?.textContent
+      if (!name || url.origin !== 'https://uri.amap.com' || url.pathname !== '/navigation' ||
+          url.searchParams.get('callnative') !== '1' || url.searchParams.get('coordinate') !== 'gaode' ||
+          url.searchParams.get('to')?.split(',').slice(2).join(',') !== name)
+        errors.push('美食仅允许导航到对应分店')
     }
   }
-  function checkStore(entry, city, tag, day) {
-    const row = [...(cityGroup(city)?.querySelectorAll('.fd-row') || [])].find(el =>
-      (el.querySelector('.fd-name') || el.querySelector('b')).textContent === entry.name.trim())
-    if (!row) return errors.push('美食索引缺少对应分店')
-    if (tag && ![...row.querySelectorAll('.when')].some(el => el.textContent === tag)) errors.push('美食餐次不符')
-    if (day && !row.dataset.days.split(' ').includes(String(day))) errors.push('美食沿线日序缺失')
-    const link = row.querySelector('a.fd-link')
-    if (staticPage) return
-    if (!link) return errors.push('缺分店导航或搜索')
-    if (Number.isFinite(entry.lng) && Number.isFinite(entry.lat)) {
-      const url = new URL(link.href)
-      const [x,y,...name] = (url.searchParams.get('to') || '').split(',')
-      if (url.pathname !== '/navigation' || !(Math.abs(Number(x)-entry.lng) <= 1e-5) ||
-          !(Math.abs(Number(y)-entry.lat) <= 1e-5) || name.join(',') !== entry.name.trim())
-        errors.push('美食导航坐标或分店名不符')
+  const meals = []
+  for (const day of trip.days) for (const slot of ['breakfast','lunch','dinner']) {
+    const m = day.meals?.[slot]
+    for (const p of [m?.main,m?.alt || m?.alt1]) {
+      if (p?.name?.trim() && !p.area_only && !nonStores.includes(p.name.trim())) meals.push({...p,city:p.city || day.city || trip.city})
     }
   }
-  for (const item of trip.food_guide || []) {
-    if (item.name) checkStore(item, item.city.trim())
-    else if (staticPage) {
-      if (!cityGroup(item.city.trim())?.querySelector('.fd-extra')?.textContent.includes(item.dish.trim()))
-        errors.push('离线版缺少当地风味')
-    } else if (![...(cityGroup(item.city.trim())?.querySelectorAll('.fd-extra a') || [])]
-      .some(a => new URL(a.href).searchParams.get('keyword') === item.dish.trim())) errors.push('缺按菜名搜店链接')
+  function coords(item) {
+    const xy = item.location || [item.lng ?? item.lon,item.lat]
+    return xy.length === 2 && xy.every(Number.isFinite) ? xy : null
   }
-  for (const d of trip.days) {
-    for (const [slot, label] of Object.entries({breakfast:'早餐',lunch:'午餐',dinner:'晚餐'})) {
-      const m = d.meals?.[slot]?.main
-      if (m?.name && Number.isFinite(m.lng) && Number.isFinite(m.lat))
-        checkStore(m, (m.city || d.city || trip.city).trim(), 'D'+d.day+' '+label, d.day)
+  const entries = trip.food_guide?.length ? trip.food_guide : meals.filter(coords).map(m => ({...m,dish:m.name}))
+  for (const item of entries) {
+    const city = cityGroup(item.city)
+    const card = item.dish ? byText(city,'.fd-title b',item.dish)?.closest('.fd-row') : city
+    if (!card || (item.category && card.dataset.kind !== item.category.trim()) ||
+        [item.intro,item.tip].some(s => s && !card.textContent.includes(s.trim())))
+      errors.push('缺少城市风味、分类或吃法')
+    if (!item.name) continue
+    const store = byText(card,'.fd-name',item.name)?.closest('.fd-store')
+    if (!store || (item.why && !store.textContent.includes(item.why.trim()))) {
+      errors.push('缺少分店或选择理由')
+      continue
     }
+    const xy = coords(item) || coords(meals.find(m => m.name.trim() === item.name.trim() &&
+      m.city.trim() === item.city.trim() && coords(m)) || {})
+    const link = store.querySelector('.fd-link')
+    if (staticPage || !xy) {
+      if (link) errors.push('离线或缺坐标分店不应导航')
+    } else if (!link) errors.push('缺分店导航')
+    else {
+      const [x,y] = new URL(link.href).searchParams.get('to').split(',')
+      if (!(Math.abs(Number(x)-xy[0]) <= 1e-5 && Math.abs(Number(y)-xy[1]) <= 1e-5))
+        errors.push('分店导航坐标错误')
+    }
+  }
+  for (const [i,{city,reading:r}] of (trip.food_readings || []).entries()) {
+    const group = cityGroup(city)
+    const a = group?.querySelector('[data-food-note="'+i+'"]')
+    if (staticPage ? !group?.textContent.includes(r.title) || !group.textContent.includes(r.reason)
+                   : !a?.textContent.includes(r.label) || a.title !== r.title) errors.push('缺城市美食攻略')
   }
   if (!staticPage) {
-    document.getElementById('fd-day').click()
-    const expected = document.querySelector('#tabs .tab.active').dataset.day
-    for (const row of panel.querySelectorAll('.fd-row')) {
-      if (row.hidden === row.dataset.days.split(' ').includes(expected)) errors.push('当天沿线筛选不符')
-    }
     toggle.click()
     const more = document.querySelector('.meal-leg .fd-switch')
     if (more) {
       more.click()
-      if (panel.hidden || document.getElementById('fd-day').getAttribute('aria-pressed') !== 'true')
-        errors.push('换个口味未打开当天沿线')
+      const current = cityGroup(more.closest('.meal-leg').dataset.city)
+      if (panel.hidden || !current || current.hidden || current.querySelector('.fd-row[hidden]'))
+        errors.push('餐卡未打开全城合集')
       document.getElementById('fd-close').click()
       if (!panel.hidden || document.activeElement !== more) errors.push('收起美食未返回原餐次')
     }
@@ -246,6 +282,7 @@ async function run() {
   const plan = tripPath.replace(/\.json$/,'.plan.json')
   const work = existsSync(plan) ? JSON.parse(readFileSync(plan,'utf8')) : {}
   const retired = work.retired_names || []
+  const nonStores = ['自理','酒店早餐','酒店含早','打包','自带干粮','景区内解决']
   const maps = work.hike_evidence?.terrain?.maps || {}
   for (const day of options) for (const poi of day.pois) {
     const route = poi.ride || poi.hike
@@ -267,7 +304,7 @@ async function run() {
       page.on('pageerror', () => errors.add('页面脚本报错'))
       await page.goto(pathToFileURL(resolve(file)).href)
       if (flat || await page.locator('#food-trigger').count()) {
-        const issues = await page.evaluate(inspectFood, {trip, staticPage, retired})
+        const issues = await page.evaluate(inspectFood, {trip, staticPage, retired, nonStores})
         for (const msg of issues) errors.add((staticPage ? '展开版 ' : '交互版 ') + msg)
       }
       if (!staticPage && flat) {
@@ -319,7 +356,7 @@ async function run() {
               }
             }
           }
-          const report = await page.evaluate(inspect,{days,retired,staticPage})
+          const report = await page.evaluate(inspect,{days,retired,staticPage,nonStores})
           for (const msg of report.errors) errors.add((staticPage?'展开版 ':'交互版 ')+colorScheme+' '+msg)
           lowest = Math.min(lowest,report.lowest ?? Infinity)
         }

@@ -52,55 +52,98 @@ class LocalFood(unittest.TestCase):
         self.assertEqual(food_index(self.trip), {})
         doc, page, flat = render(self.trip)
         self.assertNotIn('id="food-trigger"', page)
-        self.assertNotIn("换个口味", page)
+        self.assertNotIn("看全城美食", page)
         self.assertNotIn("## 本地美食", doc)
         self.assertNotIn("fd-offline", flat)
 
+    def test_area_and_breakfast_coordinates_are_not_restaurants(self):
+        day = dict(day=1, city="海城", meals={
+            "lunch": {"main":dict(name="老街",area_only=True,lng=110,lat=20)},
+            "breakfast": {"main":dict(name="酒店早餐",lng=110,lat=20)}})
+        self.assertFalse(food_index(dict(days=[day])))
+        with self.assertRaises(ValueError):
+            food_index(dict(food_guide=[dict(city="海城",dish="包子",category="早餐",name="自理")]))
+
     def test_multi_city_dedup_and_reschedule(self):
-        cities = ["甲城", "乙城", "甲城"]
-        for i, (day, city) in enumerate(zip(self.trip["days"], cities)):
+        for i, (day, city) in enumerate(zip(self.trip["days"], ["甲城","乙城","甲城"])):
             day.update(city=city, meals={"lunch": {"main": dict(name="老街店", lng=113+i%2, lat=32)}})
-        self.trip["food_guide"] = [dict(city="甲城", name="老街店", category="正餐", dish="家常菜", hours="午市")]
+        self.trip["food_guide"] = [dict(city=c, name="老街店", category="正餐", dish="家常菜", hours="午市")
+                                   for c in ("甲城", "乙城")]
         groups = food_index(self.trip)
         self.assertEqual(set(groups), {"甲城", "乙城"})
         self.assertEqual(len(groups["甲城"]["stores"]), 1)
         row = groups["甲城"]["stores"][0]
         self.assertEqual(row["slots"], ["D1 午餐", "D3 午餐"])
-        self.assertEqual(row["days"], {1, 3})
         self.assertNotEqual(row["coords"], groups["乙城"]["stores"][0]["coords"])
         self.trip["days"][0]["meals"]["lunch"]["main"]["name"] = "新分店"
-        updated = food_index(self.trip)["甲城"]["stores"][0]
-        self.assertEqual(updated["slots"], ["D3 午餐"])
-        self.assertEqual(updated["days"], {3})
+        updated = food_index(self.trip)["甲城"]["stores"]
+        self.assertEqual([s["name"] for s in updated], ["老街店"])
+        self.assertEqual(updated[0]["slots"], ["D3 午餐"])
 
-    def test_alternate_can_be_off_route_and_uncovered_city_stays_selectable(self):
-        self.trip["days"][0]["city"] = "成都"
-        self.trip["days"][1]["city"] = "另一座城"
-        self.trip["days"][1].pop("meals")
-        rows = food_index(self.trip)["成都"]["stores"]
-        by_name = {row["name"]: row for row in rows}
-        self.assertFalse(by_name["蓉锦小馆（望江店）"]["days"])
-        self.assertEqual(by_name["蜀大侠火锅（春熙店）"]["days"], {1})
-        self.assertFalse(by_name["蜀大侠火锅（春熙店）"]["slots"])
-        self.assertIn('<option value="另一座城">', render(self.trip)[1])
+    def test_city_collection_is_not_filtered_or_populated_by_meal_route(self):
+        self.trip["days"][0]["city"] = "另一座城"
+        self.trip["food_guide"] = [dict(city="海城", dish="椰子", category="鲜果", intro="椰水清甜", tip="冷藏后开壳")]
+        self.assertEqual(list(food_index(self.trip)), ["海城"])
+        doc, page, flat = render(self.trip)
+        for output in (doc,page,flat):
+            for value in ["椰子","椰水清甜","冷藏后开壳"]:
+                self.assertIn(value,output)
+            self.assertNotIn("uri.amap.com/search", output)
+        panel = page.split('id="food-panel"', 1)[1].split('</section>',1)[0]
+        self.assertNotIn("<a ",panel)
+        self.assertNotIn("fd-day",page)
+        self.assertNotIn("另一座城",panel)
 
-    def test_search_and_navigation_are_distinct_and_safe(self):
+    def test_multi_store_group_and_navigation_only_for_exact_branch(self):
         name = '举例 & 分店（南门）" <img onerror=oops>'
-        new = dict(city="成都", name=name, category="小吃", dish="蛋烘糕", days=[1], lng=104.1, lat=30.7)
-        self.trip["food_guide"] = [new, dict(city="成都", category="小吃", dish="豆花 & 面")]
+        base = dict(city="成都", category="小吃", dish="豆花 & 面")
+        self.trip["food_guide"] = [dict(base, intro="咸香"), dict(base, name=name, lng=104.1, lat=30.7),
+                                   dict(base, name="示例北店", why="咸甜双拼")]
         group = food_index(self.trip)["成都"]
-        action, url = destination(group["stores"][0])
+        self.assertEqual(len(group["dishes"]),1)
+        card = group["dishes"][base["dish"]]
+        self.assertEqual(len(card["stores"]),2)
+        action, url = destination(card["stores"][0])
         self.assertEqual(action, "导航")
         self.assertEqual(parse_qs(urlsplit(url).query)["to"], ["104.1,30.7," + name])
-        for row in (group["searches"][0], next(r for r in group["stores"] if not r["coords"])):
-            action, url = destination(row)
-            self.assertEqual(action, "搜店")
-            self.assertEqual(urlsplit(url).path, "/search")
-            query = parse_qs(urlsplit(url).query)
-            self.assertEqual(query["city"], ["成都"])
-            self.assertEqual(query["keyword"], [row.get("name") or row["dish"]])
-        for output in render(self.trip):
+        self.assertIsNone(destination(card))
+        self.assertIsNone(destination(card["stores"][1]))
+        doc, page, flat = render(self.trip)
+        for output in (doc, page, flat):
             self.assertNotIn("<img onerror", output)
+            self.assertNotIn("uri.amap.com/search", output)
+            self.assertIn("咸甜双拼",output)
+        self.assertEqual(page.count('class="fd-link"'),1)
+        self.assertEqual(flat.count('class="fd-row"'),1)
+        self.assertNotIn("uri.amap.com",flat)
+
+    def test_reviewed_city_note_and_source_checks(self):
+        r = dict(note_id="a"*24, label="老城早点", title="早市 & 小吃", date="2026-08-20", reason="早点的点单方法")
+        note = dict(city="成都", reading=r)
+        self.trip["food_readings"] = [note]
+        doc, page, flat = render(self.trip)
+        self.assertIn('id="note-reader"',page)
+        self.assertIn('href="xhsdiscover://item/'+r["note_id"]+'"',page)
+        self.assertNotIn("xhsdiscover:",flat)
+        for output in (doc,flat):
+            self.assertIn("早市 &amp; 小吃",output)
+            self.assertIn(r["reason"],output)
+        for invalid in ([note,note], [dict(note,city="外城")], [dict(note,url="invalid")],
+                        [dict(note,reading=dict(r,note_id="b"*23+"?"))],
+                        [dict(note,reading=dict(r,reason="xsec_token=fixture"))]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                render(dict(self.trip,food_readings=invalid))
+        self.trip["source_coverage"] = [dict(platform="xiaohongshu",status="unavailable")]
+        from validate import check_core_research
+        with self.assertRaisesRegex(ValueError,"来源记录"):
+            check_core_research(self.trip,{})
+
+    def test_invalid_flavor_and_store_fields(self):
+        base = dict(city="甲城", dish="鲜果", category="水果", tip="挑软的")
+        for extra in [dict(why="无店"),dict(lng=103,lat=25),dict(intro="https://test.invalid"),
+                      dict(tip="挑硬的"),dict(category="早点")]:
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                food_index(dict(food_guide=[base,dict(base,**extra)]))
 
     def test_bad_days_duplicate_or_conflicting_branch_and_unknown_fields_fail(self):
         item = self.trip["food_guide"][0]

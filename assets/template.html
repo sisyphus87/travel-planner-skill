@@ -1618,7 +1618,9 @@
 
       /** 保留完整分店名，导航只使用有效的门店坐标。 */
       function mealNavUrl(m) {
-        if (m && Number.isFinite(m.lng) && Number.isFinite(m.lat) &&
+        if (m && !m.area_only && m.name?.trim() &&
+            !['自理','酒店早餐','酒店含早','打包','自带干粮','景区内解决'].includes(m.name.trim()) &&
+            Number.isFinite(m.lng) && Number.isFinite(m.lat) &&
             m.lng >= 73 && m.lng <= 136 && m.lat >= 3 && m.lat <= 54) {
           const nm = m.name;
           return `https://uri.amap.com/navigation?to=${m.lng},${m.lat},${encodeURIComponent(nm)}&mode=car&coordinate=gaode&callnative=1`;
@@ -2717,7 +2719,7 @@
             const m = d.meals[matchedMealType];
             mealsUsed[matchedMealType] = true;
             const labelMap = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐' };
-            mealLegHtml = `<p class="meal-leg" aria-label="${esc(labelMap[matchedMealType])}推荐">
+            mealLegHtml = `<p class="meal-leg" data-city="${esc(m.main.city || d.city || '')}" aria-label="${esc(labelMap[matchedMealType])}推荐">
               <span class="meal-leg-icon">🍽</span>
               <span class="meal-leg-label">${esc(labelMap[matchedMealType])}：</span>
               <span class="meal-leg-name">${esc(m.main.name)}</span>
@@ -2763,7 +2765,7 @@
             const m = d.meals[type];
             if (!m || !m.main) return '';
             const labelMap = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐' };
-            return `<p class="meal-leg" aria-label="${esc(labelMap[type])}推荐">
+            return `<p class="meal-leg" data-city="${esc(m.main.city || d.city || '')}" aria-label="${esc(labelMap[type])}推荐">
               <span class="meal-leg-icon">🍽</span>
               <span class="meal-leg-label">${esc(labelMap[type])}：</span>
               <span class="meal-leg-name">${esc(m.main.name)}</span>

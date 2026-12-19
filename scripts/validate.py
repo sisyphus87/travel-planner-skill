@@ -235,7 +235,7 @@ def _day_variants(trip):
 
 
 def _core_claims(trip):
-    claims = set()
+    claims = {"xiaohongshu"} if trip.get("food_readings") else set()
     if not isinstance(trip.get("days"), list):
         return claims
     for day in _day_variants(trip):

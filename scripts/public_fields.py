@@ -42,13 +42,14 @@ EXTRA = {
     "subtotal": "label min max note nights total_min total_max currency",
 }
 CHILD = {
-    "trip": dict(days="day", prebook="prebook", food_guide="food", hotel="hotel", hotels="hotel",
+    "trip": dict(days="day", prebook="prebook", food_guide="food", food_readings="foodReading", hotel="hotel", hotels="hotel",
                  source_coverage="sourceCoverage", safety_notes="safetyNote", rechecks="recheck",
                  budget_summary="budget", benchmarks="benchmark"),
     "day": dict(variants="day", pois="poi", transports="transport", meals="meals", guide="guide",
                 plan_b="planB", safety_notes="safetyNote", weather_points="point", weather_links="link",
                 weather_areas="weather_area", references="link", rail_window="rail_window",
                 split_ride="split_ride", hotel_names="stays"),
+    "foodReading": dict(reading="reading"),
     "hike": dict(bulu="bulu", reference="bulu"),
     "poi": dict(hike="hike", ride="hike", price="price", fare="price", reading="reading", slot_costs="slot", waypoints="point", links="links"),
     "hotel": dict(price="price", commute="commute"),

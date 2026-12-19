@@ -37,6 +37,7 @@
       "items": {"type": "string", "minLength": 1}
     },
     "weather_endpoint": {"type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127[.]0[.]0[.]1:[0-9]{1,5})/weather$"},
+    "food_readings": {"type": "array", "items": {"$ref": "#/$defs/foodReading"}},
     "food_guide": {"type": "array", "items": {"$ref": "#/$defs/food"}},
     "weather_plan": {"type": "string"},
     "hotel": {
@@ -151,6 +152,13 @@
         }}
       }
     },
+    "foodReading": {
+      "type": "object", "required": ["city", "reading"], "additionalProperties": false,
+      "properties": {
+        "city": {"type": "string", "minLength": 1},
+        "reading": {"$ref": "#/$defs/reading"}
+      }
+    },
     "food": {
       "type": "object",
       "required": ["city", "dish", "category"],
@@ -158,6 +166,9 @@
       "properties": {
         "city": {"type": "string", "minLength": 1},
         "dish": {"type": "string", "minLength": 1},
+        "intro": {"type": "string", "minLength": 1},
+        "tip": {"type": "string", "minLength": 1},
+        "why": {"type": "string", "minLength": 1},
         "category": {"type": "string", "minLength": 1},
         "name": {"type": "string", "minLength": 1},
         "area": {"type": "string", "minLength": 1},
@@ -171,7 +182,7 @@
       },
       "dependentRequired": {"lng": ["lat"], "lat": ["lng"]},
       "if": {"not": {"required": ["name"]}},
-      "then": {"maxProperties": 3}
+      "then": {"propertyNames": {"enum":["city","dish","category","intro","tip"]}}
     },
     "coordinates": {
       "type": "array",

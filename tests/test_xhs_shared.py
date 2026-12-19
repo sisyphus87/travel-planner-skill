@@ -92,6 +92,13 @@ class SharedMacTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 make_question("food", fields)
 
+    def test_city_food_keeps_unbranded_flavors_and_distinguishes_branches(self):
+        q = make_question("city_food", {"topic": "海城春天"})
+        for term in ("海城春天", "全城", "没有固定门店", "鲜果", "分店", "差异", "攻略原帖", "评论纠错"):
+            self.assertIn(term,q)
+        self.assertNotIn("最多五家",q)
+        self.assertNotEqual(q,make_question("food", {"topic": "海城春天"}))
+
     def test_followup_is_self_contained_and_isolated(self):
         first = dict(topic="古城外的接驳", clue="车站有两个名字", gap="同一地点还是迁站？")
         second = dict(topic="步行街", clue="东门有台阶", gap="西门能推车吗？")

@@ -15,7 +15,7 @@
 | 核对车票、航班、门票、接驳 | 查可订条件和价格，回到运营方核规则，衔接到实际车站和入口 | [比价](references/domestic-ota.md) · [交通](references/xhs-research.md#交通分工) |
 | 徒步、登山、穿越和户外骑行 | 徒步先查两步路，户外骑行先查行者。资料不足时两者都备选六只脚。按路线区分实测、规划和点位，离线图保留节点与推荐理由 | [户外路线与轨迹](references/hiking.md) |
 | 要不要自驾、在哪里取还车 | 按门到门耗时、驾驶负担和接驳比较全程租、分段租与不租车，选定后写入时间线和导航 | [租车网点与接驳](references/rental.md) |
-| 找顺路餐厅、逛本地美食 | 每日餐次保留主店和备选，另按城市、类别和当天沿线查店 | [餐饮](references/meal-recommendations.md) |
+| 找顺路餐厅、逛本地美食 | 先看全城风味、吃法和精选攻略，同菜可比多店，每日餐厅另按路线安排 | [餐饮](references/meal-recommendations.md) |
 | 天气变化、闭馆、换酒店 | 提供当下可行的调整，复查受影响的交通、预约和费用 | [天气](references/weather.md) · [变更](references/multi-turn-protocol.md) |
 | 多套方案一起选 | [多路线对照](references/comparison.md)按日历日期对齐各线，点地点直达当天。另可打包离线文件和准备给家人的简短说明 | [对照页生成器](scripts/compare_guides.py) |
 | 定稿或只改外观 | 初版和终版各交付路书与行前准备，两者均配离线文件。仅换肤时保留原件、行程和交互 | [生成](#生成路书) · [设计](references/visual-design.md) |
@@ -83,11 +83,11 @@ Agent 会根据每天第一站和最后一站圈出合适的住区，列出具�
 
 再用高德核对具体分店、评分、人均、营业时间和绕路成本。每餐通常留一家主推、至多一家备选。早餐只推荐够近且赶得上的店，景区内可以自理。
 
-### 想临时换个口味
+### 一座城有哪些值得尝的风味
 
-点「每日行动清单」右侧的 **本地美食**，可以看全城，也可以只看当天沿线。多城行程跟随当天城市，可手动切换。按早餐、正餐、小吃、茶歇、夜宵等筛选，查看特色菜、具体分店和已核实的人均、营业时间及排队提示。点「导航」打开高德，缺少精确坐标的旧记录只提供「搜店」。还没选定店的地方风味可以直接按菜名找店。
+点「每日行动清单」右侧的 **本地美食**，按城市和类别浏览全城风味。先在小红书查城市美食、实访和评论，选出有用的攻略原帖。风味卡讲口感、点单或挑选方法，鲜果和摊食也可独立收录。同一道菜可并列几家店，比较招牌、街区和排队差异。只有具体分店坐标明确时才显示高德导航。
 
-每日餐卡仍在原来的时间线上。点「换个口味」直接看当天沿线，收起后回到这餐。浏览候选不会改变原计划或增加预算。文字版和离线展开版按城市列出美食。
+每日餐卡仍在原来的时间线上。点「看全城美食」打开该餐所在城市的合集，收起后回到这餐。浏览候选不会改变原计划或增加预算。文字版和离线展开版按城市列出美食。
 
 [点点查询示例](references/xhs-research.md) · [旅行场景与追问提示词](scripts/xhs_prompts.py) · [餐厅筛选规则](references/meal-recommendations.md)
 
@@ -126,7 +126,7 @@ python3 scripts/build_guide.py /path/to/trip.json
 
 | 输入文件 | 用途 |
 | --- | --- |
-| `trip.json` | 本次路线、班次、餐饮、预算和提醒。用 `edition` 和 `revision` 区分阶段和版本。每日可写 `reservations`、`carry`、`variants`，每个站点可用 `visit_tip` 写提示、用 `reading` 放一篇核实过的原帖。[本地美食](references/meal-recommendations.md)使用 `food_guide` 与每日 `meals`。 |
+| `trip.json` | 本次路线、班次、餐饮、预算和提醒。用 `edition` 和 `revision` 区分阶段和版本。每日可写 `reservations`、`carry`、`variants`，每个站点可用 `visit_tip` 写提示、用 `reading` 放一篇核实过的原帖。[本地美食](references/meal-recommendations.md)使用 `food_guide` 和可选的 `food_readings`，当餐用 `meals`。 |
 | `trip.prep.json` | 同版本[行前准备数据](references/preparation-schema.json)，只写脱敏的公开选项、日历、行李和问题。 |
 | `trip.plan.json` | 初版和终版必需的本机工作文件，记录路线和住宿选择、未决事项及撤销项。候选、负评证据与讨论记录留在这里。 |
 | `trip.design.json` | 可选的本次视觉配置。插图放在同一目录，生成时嵌入两份 HTML。 |
