@@ -1333,7 +1333,7 @@
           <p class="address" id="hotel-address">{{HOTEL_ADDRESS}}</p>
           <p class="why" id="hotel-why">{{HOTEL_WHY}}</p>
           <div class="links" id="hotel-links">
-            <a href="{{HOTEL_AMAP_URI}}">高德</a>
+            <a href="{{HOTEL_AMAP_URI}}" target="_blank" rel="noopener noreferrer">高德</a>
           </div>
           <div id="hotel-commute"></div>
         </div>
@@ -2930,6 +2930,8 @@
       /* MAP_MODULE */
 
       let updateFoodDay;
+      /* AMAP_APP */
+      /* PROGRESS_MODULE */
       /* READING_MODULE */
       /* FOOD_MODULE */
 
@@ -3282,6 +3284,7 @@
             '<div class="day-card"><p>⚠️ 未找到 tripData 数据</p></div>';
           return;
         }
+        const progress = readingProgress('guide', tripSlug(), D.revision);
         if(window.TravelBook)showVariants=initBook();
         renderTripMeta();
         initChecklist();
@@ -3292,12 +3295,13 @@
         renderTabs();
         initDrawerLayout();
         initMapCollapse();
-        function followDay() {
-          showDay(linkedDay(), true);
+        function followDay(day = linkedDay()) {
+          showDay(day, true);
           const active = document.querySelector('#tabs .tab.active');
           if (active) active.parentElement.scrollLeft = active.offsetLeft - active.parentElement.clientWidth/2 + active.offsetWidth/2;
         }
-        followDay();
+        const remembered = D.days.find(d => d.date && d.date === progress.saved?.section);
+        followDay(!location.hash && remembered ? remembered.day : linkedDay());
         setupNotes();
         window.addEventListener('hashchange', () => {
           if (!location.hash || location.hash.startsWith('#day-')) {
@@ -3306,6 +3310,7 @@
           }
         });
         initMap();
+        progress.start(() => ({section:D.days[currentDay-1].date, variant:D.days[currentDay-1].variant_id}));
       }
 
       if (document.readyState === 'loading') {

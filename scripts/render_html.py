@@ -88,7 +88,7 @@ def inject_trip_data(html: str, trip: dict, design: Path | None = None, *, prep=
     html = html.replace("/* WEATHER_WEB */", weather)
     for marker, filename in (("WEATHER_UI", "weather-ui.js"), ("WEATHER_STYLE", "weather.css"),
                           ("MAP_MODULE", "map.js"), ("MAP_STYLE", "map.css"),
-                          ("READING_MODULE", "reading.js"), ("READING_STYLE", "reading.css")):
+                          ("AMAP_APP", "amap-app.js"), ("PROGRESS_MODULE", "progress.js"), ("READING_MODULE", "reading.js"), ("READING_STYLE", "reading.css")):
         token = f"/* {marker} */"
         if token in html:
             html = html.replace(token, (ASSETS / filename).read_text(encoding="utf-8"))

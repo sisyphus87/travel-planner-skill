@@ -226,7 +226,7 @@ def render(comparison):
         cards.append(f'<article class="choice {tone}"><div class="eyebrow"><span class="label">{label}</span>'
                      f'<span>{len(route.days)} 天 · {span}</span></div><h2>{name}</h2>'
                      f'{f"<p>{city}</p>" if city and city != name else ""}{details}'
-                     f'<a class="open" href="{e(route.href)}" aria-label="打开{label}交互版">'
+                     f'<a class="open" href="{e(route.href)}" target="_blank" rel="noopener noreferrer" aria-label="打开{label}交互版">'
                      "打开交互版 ↗</a></article>")
         headers.append(f'<th class="{tone}" scope="col">{label}</th>')
     rows = []
@@ -250,7 +250,7 @@ def render(comparison):
             desc = f'<small class="{theme_class}">{e(theme)}</small>' if theme else ""
             if effort:
                 desc += f'<small class="effort">{e(effort)}</small>'
-            cells.append(f'<td class="tone-{i % 4}"><a href="{link}" aria-label="{e(route.label)}，{label}，{e(region)}">'
+            cells.append(f'<td class="tone-{i % 4}"><a href="{link}" target="_blank" rel="noopener noreferrer" aria-label="{e(route.label)}，{label}，{e(region)}">'
                          f'<strong>{e(region)}</strong>{desc}</a></td>')
         rows.append(f'<tr{row_class}><th scope="row">{day_label}{flag}</th>{"".join(cells)}</tr>')
     intro = f"<p>{e(comparison.summary)}</p>" if comparison.summary else ""

@@ -207,7 +207,7 @@ def route(trip, index, names, requested=None):
     if not identity and not requested:
         raise PublicationError("新旅行需要稳定的 trip_id。迁移旧页时请明确指定 --pages-path")
     stamp = hashlib.sha256(identity.encode()).hexdigest() if identity else ""
-    matches = re.findall(rf'<a class="card" href="\./({SLUG})/" data-trip="{stamp}">', index) if stamp else []
+    matches = re.findall(rf'<a class="card" href="\./({SLUG})/" data-trip="{stamp}"(?: target="_blank" rel="noopener noreferrer")?>', index) if stamp else []
     if len(matches) > 1 or (matches and requested and requested != matches[0]):
         raise PublicationError("同一旅行的发布路径有冲突")
     if requested is not None and not re.fullmatch(SLUG, requested):
@@ -239,11 +239,11 @@ def catalogs(index, readme, site, slug, stamp, trip, paired=False):
     span = first if first == last else first + " 至 " + last
     url = site + slug + "/"
     tag = f' data-trip="{stamp}"' if stamp else ""
-    entry = (f'<a class="card" href="./{slug}/"{tag}><div class="date">{span}</div>'
+    entry = (f'<a class="card" href="./{slug}/"{tag} target="_blank" rel="noopener noreferrer"><div class="date">{span}</div>'
              f'<div class="name">{title}</div></a>\n')
     row = f'| {first} | [{title_md}]({url}) | [打开静态版]({url}offline_flat.html) |\n'
     if paired:
-        entry += f'<a class="extra" href="./{slug}/prepare.html">行前准备 ↗</a>\n'
+        entry += f'<a class="extra" href="./{slug}/prepare.html" target="_blank" rel="noopener noreferrer">行前准备 ↗</a>\n'
         row = (f'| {first} | [{title_md}]({url}) · [行前准备]({url}prepare.html) | '
                f'[路书]({url}offline_flat.html) · [准备]({url}prepare_offline.html) |\n')
     if not index:
@@ -281,7 +281,7 @@ def reading_codes(page, trip, base):
     try:
         import qrcode
     except ImportError:
-        print("未安装可选的 qrcode，保留原题、复制和 App 入口，略过扫码。", file=sys.stderr)
+        print("未安装可选的 qrcode，保留原题和 App 入口，略过扫码。", file=sys.stderr)
         return page
     parts = []
     for day in all_days(trip):

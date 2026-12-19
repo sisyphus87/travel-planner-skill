@@ -11,14 +11,14 @@ function timeActions(p){
  }).join('');
  const r=p.reading;
  const likes=r?.likes!=null?'<span class="x-count">（'+esc(r.likes)+' 赞）</span>':'';
- const jump=r?'<a class="xhs-link" href="'+noteApp(r.note_id)+'" data-reading="'+p.idx+'" aria-haspopup="dialog" title="'+esc('小红书 · '+r.title)+'" aria-label="'+esc('小红书 · '+r.label+'，'+r.title)+'">'+bookIcon+'<span>'+esc(r.label)+'</span>'+likes+'<span aria-hidden="true">↗</span></a>':'';
+ const jump=r?'<a class="xhs-link" target="_blank" rel="noopener noreferrer" href="'+noteApp(r.note_id)+'" data-reading="'+p.idx+'" aria-haspopup="dialog" title="'+esc('小红书 · '+r.title)+'" aria-label="'+esc('小红书 · '+r.label+'，'+r.title)+'">'+bookIcon+'<span>'+esc(r.label)+'</span>'+likes+'<span aria-hidden="true">↗</span></a>':'';
  return link||jump||extra?'<div class="poi-actions">'+link+extra+jump+'</div>':'';
 }
 function setupNotes(){
  const dlg=document.getElementById('note-reader');
  if(!dlg)return;
  const head=dlg.querySelector('h2');
- const sub=dlg.querySelector('.note-meta'),copy=dlg.querySelector('[data-copy]'),message=dlg.querySelector('[role=status]');
+ const sub=dlg.querySelector('.note-meta');
  let from=null;
  function openCard(trigger) {
   const idx=Number(trigger.dataset.reading);
@@ -35,7 +35,6 @@ function setupNotes(){
   const code=food?null:document.getElementById('qr-d'+currentDay+'-p'+idx+(typeof variantSuffix==='function'?variantSuffix(D.days[currentDay-1]):''));
   dlg.querySelector('.note-scan').hidden=!code;
   dlg.querySelector('.note-code').replaceChildren(...(code?[code.content.cloneNode(true)]:[]));
-  message.textContent='若未唤起 App，可复制原题到小红书查找。';
   if(!dlg.open){if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','')}
   dlg.scrollTop=0;
  }
@@ -52,10 +51,6 @@ function setupNotes(){
  dlg.querySelector('[data-dismiss]').onclick=close;
  dlg.addEventListener('click',e=>{if(e.target===dlg){const b=dlg.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)close()}});
  window.addEventListener('hashchange',()=>{if(dlg.open)close()});
- copy.onclick=async()=>{
-  try{await navigator.clipboard.writeText(head.textContent);message.textContent='原题已复制，可粘贴到小红书。'}
-  catch(_){const sel=window.getSelection(),range=document.createRange();range.selectNodeContents(head);sel.removeAllRanges();sel.addRange(range);message.textContent='已选中原题，请长按或使用复制快捷键。'}
- };
  const u=new URL(location.href);
  if(u.searchParams.has('note')){
   const idx=Number(u.searchParams.get('note'));

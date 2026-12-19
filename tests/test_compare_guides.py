@@ -96,6 +96,12 @@ class ComparisonTests(unittest.TestCase):
         links = Page(text).anchors
         self.assertEqual(len([attrs for attrs in links if attrs.get("class") == "open"]), 2)
         hrefs = [x["href"] for x in links]
+        for link in links:
+            if link['href'].startswith('#'):
+                self.assertNotIn('target',link)
+            else:
+                self.assertEqual(link.get('target'),'_blank')
+                self.assertIn('noopener',link.get('rel',''))
         self.assertIn("A%20%E6%B0%B4%E5%B2%B8/trip.html#day-2", hrefs)
         self.assertIn("B%20%E5%B1%B1%E6%9E%97/trip.html#day-1", hrefs)
         self.assertTrue(all("offline" not in href for href in hrefs))

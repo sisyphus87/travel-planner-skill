@@ -26,11 +26,12 @@ html:has(#note-reader[open]){overflow:hidden}
 @media(max-width:720px),(pointer:coarse){
  #note-reader .note-scan{display:none}
  #note-reader{padding:17px 19px 20px}
+ #note-reader a[data-app]{width:100%;box-sizing:border-box}
  #note-reader h2{font-size:20px}
  #note-reader .note-reason{font-size:16px}
 }
 @media(max-width:365px){
- #note-reader :is(a[data-app],button[data-copy]){font-size:14px;padding-inline:9px}
+ #note-reader a[data-app]{font-size:14px;padding-inline:9px}
  .poi-actions a.xhs-link{font-size:13.5px;gap:4px}
 }
 @media print{#note-reader{display:none!important}}

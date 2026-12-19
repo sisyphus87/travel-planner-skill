@@ -45,7 +45,6 @@ test('reviewed reading on mobile, desktop and script-free pages',async t=>{
       route.fulfill({contentType:'text/html',body:html}):route.abort())
     await page.addInitScript(()=>{
       window.events=[]
-      Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>{window.copied=s}}})
       document.addEventListener('click',e=>{
         const a=e.target.closest('a[href^="xhsdiscover:"]')
         if(a){window.events.push([a.getAttribute('href'),e.defaultPrevented]);e.preventDefault()}
@@ -64,17 +63,47 @@ test('reviewed reading on mobile, desktop and script-free pages',async t=>{
       assert.deepEqual(await page.locator('.day-switch a').evaluateAll(links=>links.map(a=>a.hash)),['#day-1','#day-3'])
       const entry=page.locator('#day-panel [data-reading]')
       assert.equal(await entry.count(),1)
+      assert.equal(await entry.getAttribute('target'),'_blank')
+      assert.equal(await page.locator('.comparison-back:visible').getAttribute('target'),'_blank')
+      assert.equal(await page.locator('.day-switch [rel=next]').getAttribute('target'),null)
       assert.equal(await entry.locator('.x-count').count(),0)
       assert.equal(await page.locator('[data-slot-id="d2-p1"] .poi-actions').count(),0)
       assert.equal(await page.locator('[data-slot-id="d2-p3"] .meal-leg').count(),1)
+      const point=page.locator('#day-panel .poi-actions a:not([data-reading])').first()
+      const marker=device==='iPhone'?'iosamap://viewMap':device==='Android'?'androidamap://viewMap':'https://uri.amap.com/marker'
+      assert.ok((await point.getAttribute('href')).startsWith(marker+'?'))
+      assert.equal(await point.getAttribute('target'),mobile?null:'_blank')
+      await page.locator('[data-map-stop="2"]').click()
+      assert.ok((await page.locator('[data-map-go]').getAttribute('href')).startsWith(marker+'?'))
+      if(mobile){
+        const uri=device==='iPhone'?'iosamap://path':'amapuri://route/plan/'
+        const links=await page.evaluate(async()=>{
+          const routes=['car','bus','walk','ride'].map(mode=>{
+            const a=document.createElement('a')
+            a.target='_blank'
+            a.href='https://uri.amap.com/navigation?from=100.15,26.71,入口&to=100.30,26.82,湖畔%2C北门%26A&mode='+mode
+            document.body.append(a)
+            return a
+          })
+          await Promise.resolve()
+          return routes.map(a=>[a.getAttribute('href'),a.target])
+        })
+        for(const [i,[href,target]] of links.entries()){
+          assert.ok(href.startsWith(uri+'?'))
+          assert.equal(target,'')
+          const params=new URL(href).searchParams
+          assert.deepEqual(['slon','slat','dlon','dlat','dname','dev','t'].map(k=>params.get(k)),
+            ['100.15','26.71','100.30','26.82','湖畔,北门&A','0',String(i)])
+        }
+      }
       await page.locator('[data-map-stop="1"]').click()
       assert.equal(await page.locator('[data-map-go]').getAttribute('href'),null)
       if(mobile)await entry.tap()
       else await entry.click()
       assert.deepEqual(await page.evaluate(()=>window.events),[[app,!mobile]])
       assert.equal(await page.locator('#note-reader[open] h2').textContent(),'公园散步 & 喝茶')
-      await page.locator('[data-copy]').click()
-      assert.equal(await page.evaluate(()=>window.copied),'公园散步 & 喝茶')
+      assert.equal(await page.locator('#note-reader [data-copy],#note-reader [role=status]').count(),0)
+      assert.doesNotMatch(await page.locator('#note-reader').innerText(),/复制/)
       await page.locator('[data-dismiss]').click()
       await page.locator('.day-switch [rel=next]').click()
       await page.locator('.tab.active[data-day="3"]').waitFor()
@@ -134,6 +163,7 @@ print(render(trip)[1])
     await page.locator('[data-food-note]').click()
     assert.deepEqual(await page.evaluate(()=>window.jump),['xhsdiscover://item/1234567890abcdef12345678',device==='desktop'])
     assert.equal(await page.locator('#note-reader[open] h2').textContent(),'海城 & 早市')
+    assert.equal(await page.locator('#note-reader .note-actions > *').count(),1)
     assert.equal(await page.locator('.note-scan').isVisible(),false)
     await page.locator('[data-dismiss]').click()
     await page.locator('#fd-city').selectOption('成都')

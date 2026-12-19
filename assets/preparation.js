@@ -22,7 +22,15 @@
   const sections=['日历','交通','租车','住宿','预约','玩法','行李','反馈'].filter(c=>
     ['日历','反馈'].includes(c)|| c==='行李' && P.packing.length || P.groups.some(g=>g.category===c));
   const icons='<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8l8-3 9 3 7-3v20l-7 3-9-3-8 3zM12 5v20M21 8v20"/><path d="M6 20l7-5 4 2 8-7"/></svg>';
-  let view=sections.includes(decodeHash())?decodeHash():'日历',type='全部',pendingOnly=false,allRoutes=false;
+  const progress=readingProgress('prep',P.trip_id,P.revision);
+  const initial=decodeHash()||progress.saved?.section;
+  let view=sections.includes(initial)?initial:'日历',type='全部',pendingOnly=false,allRoutes=false;
+  const filters=progress.saved?.filters;
+  if(view==='日历' && filters){
+    if(P.events.some(v=>v.type===filters.type))type=filters.type;
+    pendingOnly=filters.pendingOnly===true;
+    allRoutes=filters.allRoutes===true;
+  }
   function decodeHash(){try{return decodeURIComponent(location.hash.slice(1));}catch{return '';}}
   const price=o=>o.low==null?'':money(o.low)+(o.high!=null && o.high!==o.low?'–'+money(o.high):'');
   const matches=(g,x)=>x.group===g.id && x.option===record(g.id).choice;
@@ -109,7 +117,13 @@
     if(url.startsWith('https://www.foooooot.com/'))return '六只脚轨迹';
     return '核对来源';
   };
-  const link=o=>o.url?'<a href="'+e(o.url)+'" target="_blank" rel="noopener noreferrer">'+sourceLabel(o.url)+' ↗</a>':'';
+  function destination(url){
+    if(!url.startsWith('https://uri.amap.com/'))return url;
+    const point=new URL(url);
+    point.searchParams.set('callnative','1');
+    return point.href;
+  }
+  const link=o=>o.url?'<a href="'+e(destination(o.url))+'" target="_blank" rel="noopener noreferrer">'+sourceLabel(o.url)+' ↗</a>':'';
   const condition=o=>Object.entries(o.when||{}).map(([g,ids])=>
     e(group(g).title)+' · '+ids.map(id=>e(group(g).options.find(o=>o.id===id).id)).join(' / ')).join('　');
   const dateText=d=>d.slice(5).replace('-','/');
@@ -117,7 +131,7 @@
     g.category==='交通'?'实际班次、出行日、起降或发到时刻、行李额、退改':
     g.category==='租车'?'车型、取还地点与时间、接驳及驾驶人规则':
     g.category==='玩法'?'分组、强度、会合及想改的地方':'实际预约日期、时段、人数或未约到的处理';
-  root.innerHTML='<div class="top"><span class="brand">'+icons+'行前准备</span><a class="action" href="'+e(guide)+'">打开路书 ↗</a></div>'+
+  root.innerHTML='<div class="top"><span class="brand">'+icons+'行前准备</span><a class="action" target="_blank" rel="noopener noreferrer" href="'+e(guide)+'">打开路书 ↗</a></div>'+
     '<div class="mast"><div class="eyebrow">'+e(P.as_of)+' 核对　/　'+e(P.revision)+'</div><h1>'+e(P.title)+'</h1><p>'+e(P.intro)+'</p></div>'+
     '<div id="stats"></div><div class="light" id="cost-note"></div><details id="cost-details"><summary>查看试算明细</summary><div id="cost-items"></div></details><div class="help"><small data-save-message role="status"></small>'+
     '<button type="button" data-tab="反馈">整理反馈 ↗</button></div><div id="conflicts"></div>'+
@@ -194,7 +208,7 @@
       '" maxlength="1000" rows="2" placeholder="'+e(notesHint(g))+'">'+e(r.note)+'</textarea></label></div>'+
       '<div class="between more"><small>'+(g.options.some(o=>o.prep_only && o.id===r.choice)?'仅行前准备。出发前请按此选择更新路书。':g.category==='玩法'?'与路书的同日方案联动。':r.choice?'分段购买时，全部订好再标已预订。':'先选择一项，再登记预订。')+
       '</small>'+(g.category!=='玩法' && r.choice?'<a href="'+e(guide)+'?expense='+encodeURIComponent(g.id)+
-      '#ledger">账本 · 分笔与退款 ↗</a>':'')+'</div>'+
+      '#ledger" target="_blank" rel="noopener noreferrer">账本 · 分笔与退款 ↗</a>':'')+'</div>'+
       (previous?'<small>其他选项的收支仍保留在路书账本中。</small>':'')+'</article>';
   }
   function calendar(){
@@ -389,4 +403,7 @@
     if(reason==='done' && !pendingOnly)stats();else render();
   });
   render();
+  const selected=root.querySelector('.rail [aria-pressed=true]');
+  if(selected)selected.parentElement.scrollLeft=selected.offsetLeft-selected.parentElement.clientWidth/2+selected.offsetWidth/2;
+  progress.start(()=>({section:view,filters:{type,pendingOnly,allRoutes}}));
 })(window.prepData,window.TravelBook);

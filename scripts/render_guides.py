@@ -54,7 +54,7 @@ def comparison_link(trip):
     if not isinstance(path, str) or not re.fullmatch(
             r"(?:(?:\.\.?/)?[a-zA-Z0-9_-]+/(?:index\.html)?|(?:\.\.?/)?index\.html|\.\./)", path):
         raise ValueError("comparison_url 仅支持本站相对目录或 index.html，最多返回上一级")
-    return f'<a class="comparison-back" href="{escape(path)}">‹ 路线对照</a>'
+    return f'<a class="comparison-back" href="{escape(path)}" target="_blank" rel="noopener noreferrer">‹ 路线对照</a>'
 
 
 # Legacy day.guide has no per-note summary. Preserve its titles and confirmed

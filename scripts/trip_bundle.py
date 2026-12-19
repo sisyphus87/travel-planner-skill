@@ -525,5 +525,5 @@ def render_preparation(trip, prep, design=None, guide="trip.html"):
     page = (head + '<body class="tp-prep"><main id="prep" class="tp" data-guide="'+escape(guide)+'"></main>'
             '<noscript>'+body+'</noscript><template id="prep-static">'+body+'</template>'
             '<script>window.prepData='+js_data(prep)+';\nwindow.travelSchema='+js_data(schema(prep))+';\n'
-            +asset("companion.js")+'\n'+asset("preparation.js")+'</script></body></html>')
+            +asset("companion.js")+'\n'+asset("amap-app.js")+'\n'+asset("progress.js")+'\n'+asset("preparation.js")+'</script></body></html>')
     return page, flat
