@@ -21,6 +21,7 @@ from render_checklist import all_days, variant_suffix
 from trip_bundle import js_data, schema, render_preparation, validate_prep
 from trip_slug import city_slug
 from process_env import child_env
+import cloudflare_pages as mirror
 
 CONFIG = Path.home() / ".travel-planner/pages.json"
 SLUG = r"[0-9]{8}-[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -50,6 +51,10 @@ def settings():
             or cfg.get("visibility") != "public"
             or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/(?:[a-zA-Z0-9._-]+/)*", str(cfg.get("site")))):
         raise PublicationError("请核对 pages.json 的仓库、分支、公开可见性与 HTTPS 站点根地址")
+    try:
+        mirror.settings(cfg)
+    except mirror.MirrorError as exc:
+        raise PublicationError(str(exc)) from None
     return cfg
 
 
@@ -490,6 +495,68 @@ def verify(cfg, sha, files, attempts=18):
     raise PublicationError("Pages 构建或线上内容未核实，请检查部署状态并重试")
 
 
+def mirror_snapshot(cfg, sha):
+    # Request the immutable public archive. Do not check out code, follow symlinks,
+    # run hooks or send GitHub credentials to the archive endpoint.
+    import io
+    import tarfile
+    if not re.fullmatch("[a-f0-9]{40}", sha):
+        raise PublicationError("主站提交编号无效")
+    url = "https://codeload.github.com/" + cfg["repository"] + "/tar.gz/" + sha
+    data = command(["curl", "--disable", "-fsS", "--proto", "=https", "--max-time", "18",
+                    "--retry", "1", "--max-filesize", "67108864", url])
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            entries = {}
+            for entry in archive:
+                name = entry.name.partition("/")[2]
+                if not entry.isfile() or entry.mode & 0o111:
+                    continue
+                if name in entries or entry.size > LIMIT:
+                    raise PublicationError("主站归档含重复或超限文件")
+                entries[name] = entry
+            return mirror.snapshot(cfg, {name:"100644" for name in entries},
+                                   lambda name: archive.extractfile(entries[name]).read(), SLUG)
+    except tarfile.TarError:
+        raise PublicationError("主站归档不可用") from None
+
+
+def sync_mirror(cfg, sha=None, *, export=None, verify_only=False, required=None):
+    cf = mirror.settings(cfg)
+    if not cf:
+        raise PublicationError("未启用 Cloudflare Pages")
+    repo = "repos/" + cfg["repository"]
+    def current():
+        return api(repo + "/commits/" + cfg["branch"])["sha"]
+    try:
+        if sha is None:
+            target(cfg)
+            sha = current()
+        build = api(repo + "/pages/builds/latest")
+        if build.get("commit") != sha or build.get("status") != "built":
+            raise PublicationError("GitHub Pages 尚未完成该版本构建")
+        files = mirror_snapshot(cfg, sha)
+        if required and not set(required).issubset(files):
+            raise PublicationError("主站已核实，备用站缺少目标页，请核对目录或 cloudflare.comparisons")
+        if export:
+            mirror.export_zip(files, export)
+            print("已导出备用站上传包，尚未发布", export)
+            return
+        if not verify_only:
+            mirror.check(cf)
+            if current() != sha:
+                raise PublicationError("主分支已有更新，未部署旧版本")
+            mirror.deploy(cf, files, sha)
+        mirror.verify(cf, files)
+        if current() != sha:
+            raise PublicationError("主分支已更新，需重新核对备用站")
+    except (ValueError, OSError, TypeError, KeyError, AttributeError):
+        raise PublicationError("请核对备用站配置、归档和输出路径") from None
+    except mirror.MirrorError as exc:
+        raise PublicationError("Cloudflare 备用站未确认。"+str(exc)) from None
+    print("已核对 Cloudflare 目录和配套文件", mirror.site(cf), sha[:12])
+
+
 def publish(cfg, page, flat, requested=None, dry_run=False, *, prep_pair=None):
     trip = check_pair(page, flat)
     check_preparation(trip, page, prep_pair)
@@ -512,6 +579,12 @@ def publish(cfg, page, flat, requested=None, dry_run=False, *, prep_pair=None):
         print("行前准备", url+"prepare.html")
         print("行前离线备用", url+"prepare_offline.html")
     print("离线备用下载", url + "offline_flat.html")
+    if cfg.get("cloudflare"):
+        sync_mirror(cfg, sha, required=[k for k in files if k.endswith(".html")])
+        backup = mirror.site(cfg["cloudflare"]) + slug + "/"
+        print("备用路书", backup)
+        if prep_pair:
+            print("备用行前准备", backup+"prepare")
 
 
 def check_deployment(cfg):
@@ -536,26 +609,37 @@ def main():
                         help="已核对两版为同一旅行且适合公开。仅用于旧稿换肤或人工验收")
     parser.add_argument("--pages-path", help="既有旅行的目录名")
     parser.add_argument("--dry-run", action="store_true", help="只读比较，不推送")
+    parser.add_argument("--mirror", action="store_true", help="从已发布的主站重新同步 Cloudflare")
+    parser.add_argument("--verify-mirror", action="store_true", help="仅核对备用站文件")
+    parser.add_argument("--mirror-zip", type=Path, help="仅导出手动上传包，不覆盖已有文件")
     args = parser.parse_args()
-    if args.check == bool(args.reviewed):
-        parser.error("请选择 --check 或 --reviewed 交互版 静态版")
+    if sum(map(bool, (args.check, args.reviewed, args.mirror, args.verify_mirror, args.mirror_zip))) != 1:
+        parser.error("请选择一项核验、发布或备用站操作")
+    if not args.reviewed and (args.dry_run or args.pages_path):
+        parser.error("--dry-run 与 --pages-path 仅用于 --reviewed")
     try:
         cfg = settings()
         if not cfg:
             raise PublicationError("本机未开启 Pages 同步")
+        if args.mirror or args.mirror_zip or args.verify_mirror:
+            sync_mirror(cfg, export=args.mirror_zip, verify_only=args.verify_mirror)
+            return
         if args.check:
             status = check_deployment(cfg)
             if status != "built":
                 parser.error("Pages 权限与来源已核实。最新部署" +
                              {"errored": "失败", "building": "尚在进行", "unknown": "状态未知"}[status])
             print("已核实仓库、分支、写入权限与 Pages 来源，最近一次部署成功")
+            if cfg.get("cloudflare"):
+                mirror.check(cfg["cloudflare"])
+                print("已核对 Cloudflare 登录和直接上传项目，未试写")
             return
         page, flat = args.reviewed
         if any(p.is_symlink() or p.suffix != ".html" or not eligible(p, {}) for p in (page, flat)):
             raise PublicationError("请使用已验收的正式 HTML 文件")
         publish(cfg, page.read_text(encoding="utf-8"), flat.read_text(encoding="utf-8"),
                 args.pages_path, args.dry_run)
-    except PublicationError as exc:
+    except (PublicationError, mirror.MirrorError) as exc:
         parser.error(str(exc))
     except (ValueError, KeyError, TypeError, OSError, IndexError, AttributeError):
         parser.error("请检查发布配置、行程字段和文件内容，未确认上线")

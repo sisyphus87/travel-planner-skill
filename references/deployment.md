@@ -96,3 +96,39 @@ python3 scripts/publish_pages.py --reviewed /path/to/trip.html /path/to/offline_
 - 不使用 `?k=` URL 参数；
 - 不把 Key 写进 HTML、JSON、提交记录、截图或聊天消息；
 - 已配置高德的设备可一键切换到 OpenStreetMap，未配置时直接使用 OpenStreetMap。
+
+## Cloudflare Pages 备用站
+
+适用于已获授权的 **Direct Upload 专用项目**。每次部署替换该项目当前整站，不能与其他网站共用。先建项目并确认生产域名。用户只需要主站时省略 `cloudflare`。主站继续使用原有流程。本机 Skill 核实 GitHub Pages 后才同步备用站，单独在 GitHub 网页改文件不会自动触发。
+
+1. 通过官方 npm 安装 Wrangler 4，可使用下方固定本机目录。获得持续授权后登录，核对授权页只有 Pages Write 和后台续期。Pages 写入权限覆盖账号中的项目，脚本额外检查账号、项目名、精确生产域名和直接上传模式。凭据由 Wrangler 管理，不放进配置、仓库或聊天。
+2. 在已有 `pages.json` 中加入下方对象。默认 `public_configs` 为空，不复制网页凭据。可选的 `comparisons` 仅用于明确授权且未列入目录的新版对照页，填目录名。先核对原站目录和范围。
+3. 需要高德或和风时，在各自网页产品中保留原有域名，只追加 `项目名.pages.dev`，不用通配符。若提示条款、登录或验证码，按相应授权处理。认可公开范围后，将原站已公开的 `amap-site.json`、`weather-site.json` 原始文件的 SHA-256 小写十六进制摘要分别填入 `public_configs` 的 `amap`、`weather`。只启用已授权的服务。配置内容变动时停止并复核。禁止把本机 JWT、Web 服务 Key、令牌或私人配置带到网页。备用站在发布时改为同源根地址，访客可以读到网页凭据。高德 JS 安全码测试方式与许可限制同上。
+4. 用 `--check` 检查会话和目标，用 `--mirror` 首次同步或补发。每次正式发布核对主站提交、目录、配套页、样式和授权配置，再分别目检两站地图底图和天气实况。无预报日期展开查看实况。未出现预警不代表预警接口已核实。
+
+```sh
+npm install --prefix "$HOME/.local/share/travel-planner/cloudflare" --no-save wrangler@4
+"$HOME/.local/share/travel-planner/cloudflare/node_modules/.bin/wrangler" login --scopes pages:write --use-keyring
+```
+
+```json
+{
+  "cloudflare": {
+    "project": "your-project",
+    "account_id": "YOUR_32_HEX_ACCOUNT_ID",
+    "public_configs": {},
+    "comparisons": []
+  }
+}
+```
+
+```sh
+python3 scripts/publish_pages.py --check
+python3 scripts/publish_pages.py --mirror
+python3 scripts/publish_pages.py --verify-mirror
+python3 scripts/publish_pages.py --mirror-zip /path/to/new-backup.zip
+```
+
+`--verify-mirror` 只读比对。备用站按无扩展名路径核验，例如 `/日期-名称/prepare`。上传包独立导出，不覆盖旧文件，包含获准公开的网页配置。直接上传受限时，可在用户授权和工具可用的前提下，通过屏幕控制在 macOS 文件选择框按 ⌘⇧G 输入压缩包绝对路径。确认项目与文件清单后发布，再运行只读核验。备用站失败时保留已核实的主站地址，先解决失败原因再单独补发，勿强推。回滚可在 Cloudflare 部署历史恢复上一版，移除本机 `cloudflare` 设置仅停止后续同步。
+
+仅同步公开目录列出的正式行程网页、配套离线页、样式及明确授权的对照页与网页配置。排除预览目录、README、原始输入和私有记录。设置 `X-Robots-Tag: noindex, nofollow`，仍可通过链接公开访问。两站的勾选、账本和选择按域名隔离，换站前由用户主动导出和导入。国内不同网络的可用性需分别实测。

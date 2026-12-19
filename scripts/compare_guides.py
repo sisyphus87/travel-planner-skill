@@ -501,6 +501,9 @@ def main():
                 print(f"提交 {sha[:12]} 已在远端，Pages 内容尚未核实", file=sys.stderr)
                 raise
             print(cfg["site"] + args.pages_path + "/")
+            if cfg.get("cloudflare"):
+                pages.sync_mirror(cfg, sha, required=files)
+                print("备用对照页", pages.mirror.site(cfg["cloudflare"]) + args.pages_path + "/")
         else:
             install_outputs(output, comparison, page, archive)
         print(output)

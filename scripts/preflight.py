@@ -263,6 +263,14 @@ def pages(live):
         detail = {"errored": "失败", "building": "尚未完成", "unknown": "状态未知"}[status]
         return item("pages", "limited", "Pages 权限与来源已核，最近部署" + detail,
                     "检查部署记录并核对线上内容，保留本地四件，无需重新登录")
+    if cfg.get("cloudflare"):
+        import cloudflare_pages as mirror
+        try:
+            mirror.check(cfg["cloudflare"])
+        except (OSError, mirror.MirrorError):
+            return item("pages", "limited", "GitHub Pages 已核，Cloudflare 登录或项目待核",
+                        "请核对 Wrangler 登录和项目，必要时导出备用站上传包")
+        return item("pages", "verified", "GitHub Pages 已核，Cloudflare 项目可读，未试写")
     return item("pages", "verified", "Pages 权限、来源和上次部署成功已核，未发布")
 
 

@@ -4,7 +4,7 @@
 
 ## 按范围选命令
 
-从 Skill 根目录运行。完整新攻略使用第一行，后几行为独立示例，按需选一条。仅本地交付加 `--local-only`，跳过 Pages 和 GitHub，仍可按 `--live` 查旅行资料。无 `--live` 只查本机。线下换肤或重建不用在线检查。
+从 Skill 根目录运行。完整新攻略使用第一行，后几行为独立示例，按需选一条。仅本地交付加 `--local-only`，跳过 Pages 和 GitHub，仍可按 `--live` 查旅行资料。无 `--live` 只查本机。已启用 [Cloudflare 备用站](deployment.md#cloudflare-pages-备用站)时，在线预检一并核对 Wrangler 会话和目标项目。只有确认缺登录时才合并提示，网络或部署失败单独排查。线下换肤或重建不用在线检查。
 
 ```sh
 python3 scripts/preflight.py --live --summary
