@@ -1,4 +1,4 @@
-      let amapSdk, leafletSdk, mapGeneration = 0;
+      let amapSdk, leafletStyle, leafletScript, mapGeneration = 0;
       let disposeMap = () => {};
 
       function loadMapAsset(url, { style = false, integrity, timeout = 8000 } = {}) {
@@ -55,25 +55,30 @@
         return amapSdk;
       }
 
-      function loadStreetSdk() {
-        if (!leafletSdk) {
-          const cdn = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
-          leafletSdk = Promise.all([
-            loadMapAsset(cdn + 'leaflet.css', {
-              style: true, integrity: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
-            }),
-            loadMapAsset(cdn + 'leaflet.js', {
-              integrity: 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
-            })
-          ]).then(() => {
+      // Keep each verified asset across retries if only its counterpart failed.
+      function leafletAsset(name, options) {
+        const path = 'leaflet@1.9.4/dist/' + name;
+        return loadMapAsset('https://cdn.jsdelivr.net/npm/' + path, options).catch(error => {
+          if (!navigator.onLine) throw error;
+          return loadMapAsset('https://unpkg.com/' + path, options);
+        });
+      }
+      async function loadStreetSdk() {
+        if (!leafletStyle) {
+          leafletStyle = leafletAsset('leaflet.css', {
+            style: true, integrity: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
+          }).catch(error => { leafletStyle = null; throw error; });
+        }
+        if (!leafletScript) {
+          leafletScript = leafletAsset('leaflet.js', {
+            integrity: 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
+          }).then(() => {
             if (!window.L?.map) throw new Error('街图未返回地图组件');
             return window.L;
-          }).catch(error => {
-            leafletSdk = null;
-            throw error;
-          });
+          }).catch(error => { leafletScript = null; throw error; });
         }
-        return leafletSdk;
+        const [, sdk] = await Promise.all([leafletStyle, leafletScript]);
+        return sdk;
       }
 
       // GCJ-02 to approximate WGS 84 for display on OpenStreetMap. AMap and
@@ -463,7 +468,14 @@
             if (A.ToolBar) amap.addControl(new A.ToolBar({ position: 'LT' }));
             const resize = new ResizeObserver(layout);
             resize.observe(canvas);
-            track(() => { resize.disconnect(); teardown(); });
+            // AMap can insert and position its markers after the first fit, without a moveend.
+            // Ignore our own dot offsets so the layout cannot trigger itself.
+            const positions = new MutationObserver(records => {
+              if (records.some(r => r.type === 'childList' || r.target.matches('.amap-marker,.amap-marker-content')))
+                layout();
+            });
+            positions.observe(container, {childList:true, subtree:true, attributes:true, attributeFilter:['style']});
+            track(() => { positions.disconnect(); resize.disconnect(); teardown(); });
             amap.on('moveend', layout);
             amap.on('zoomend', layout);
             mount({
