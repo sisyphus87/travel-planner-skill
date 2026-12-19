@@ -250,7 +250,46 @@ def route(trip, index, names, requested=None):
     return name, stamp
 
 
-def catalogs(index, readme, site, slug, stamp, trip, paired=False):
+LIBRARY = "<!-- travel-library-v1 -->"
+
+
+def library_rows(readme, cfg, slug, first, title, versions):
+    """Keep the original Pages links and use repository files for offline access."""
+    cf = mirror.site(cfg["cloudflare"])
+    lines = readme.splitlines(keepends=True)
+    dates = [(i, line[2:12]) for i, line in enumerate(lines)
+             if re.match(r"^\| \d{4}-\d\d-\d\d \| ", line)]
+    if not dates:
+        raise PublicationError("多格式目录缺少日期行，请核对 README")
+    old = {}
+    for i, _ in dates:
+        for path in versions:
+            if f"]({cf}{slug}/{path})" in lines[i]:
+                if path in old:
+                    raise PublicationError("多格式目录含重复条目")
+                old[path] = i
+    # In-place updates keep curated names and the order of trips sharing a date.
+    block = []
+    for path, (offline, pdf, changed, exists) in versions.items():
+        previous = lines[old[path]] if path in old else ""
+        label = title + (" · 行前准备" if path else "")
+        if previous:
+            label = previous.split(" | ", 2)[1]
+        pdf_label = "上版 PDF" if changed or "[上版 PDF]" in previous else "PDF"
+        attachment = f"[{pdf_label}](./{pdf})" if exists else "—"
+        page = slug + "/" + path
+        status = "预留" if private_source(cfg) else "打开"
+        block.append(f"| {first} | {label} | [{status}]({cfg['site']}{page}) | "
+                     f"[打开]({cf}{page}) | [HTML](./{offline}) | {attachment} |\n")
+    pos = (min(old.values()) if old and lines[min(old.values())][2:12] == first else
+           next((i for i, day in dates if day < first), dates[-1][0] + 1))
+    for i in old.values():
+        lines[i] = ""
+    lines[pos:pos] = block
+    return "".join(lines)
+
+
+def catalogs(index, readme, site, slug, stamp, trip, paired=False, *, library=None):
     """Replace only this guide's entries, retaining existing hand-written content."""
     first = date.fromisoformat(trip["days"][0]["date"]).isoformat()
     last = date.fromisoformat(trip["days"][-1]["date"]).isoformat()
@@ -262,7 +301,7 @@ def catalogs(index, readme, site, slug, stamp, trip, paired=False):
     entry = (f'<a class="card" href="./{slug}/"{tag} target="_blank" rel="noopener noreferrer"><div class="date">{span}</div>'
              f'<div class="name">{title}</div></a>\n')
     row = f'| {first} | [{title_md}]({url}) | [打开静态版]({url}offline_flat.html) |\n'
-    if paired:
+    if paired and not library:
         entry += f'<a class="extra" href="./{slug}/prepare.html" target="_blank" rel="noopener noreferrer">行前准备 ↗</a>\n'
         row = (f'| {first} | [{title_md}]({url}) · [行前准备]({url}prepare.html) | '
                f'[路书]({url}offline_flat.html) · [准备]({url}prepare_offline.html) |\n')
@@ -282,6 +321,9 @@ def catalogs(index, readme, site, slug, stamp, trip, paired=False):
         raise PublicationError("目录缺少可插入的位置，保留原站点")
     pos = next((m.start() for m in cards if m[1] < first), end.start())
     index = index[:pos] + entry + index[pos:]
+    if library:
+        cfg, versions = library
+        return index, library_rows(readme, cfg, slug, first, title_md, versions)
     lines = [line for line in readme.splitlines(True) if not (line.startswith("| ") and f"]({url})" in line)]
     rows = [(i, line[2:12]) for i, line in enumerate(lines) if re.match(r"^\| \d{4}-\d\d-\d\d \| ", line)]
     if rows:
@@ -430,7 +472,19 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
                 (not old_id and (not requested or previous["days"][0]["date"] != trip["days"][0]["date"]))):
             raise PublicationError("目录已属于其他行程，未覆盖")
     root = share_site(cfg)
-    if private_source(cfg):
+    library = None
+    if LIBRARY in readme:
+        if not cfg.get("cloudflare"):
+            raise PublicationError("多格式目录需要 Cloudflare 站点配置")
+        versions = {}
+        def version(path, source, pdf, text):
+            versions[path] = (source, pdf, text != read(source),
+                              paths.get(pdf, [None])[0] == "100644")
+        version("", offline, slug + "/guide.pdf", flat)
+        if prep_pair:
+            version("prepare.html", backup, slug + "/prepare.pdf", prep_pair[1])
+        library = (cfg, versions)
+    elif private_source(cfg):
         readme = readme.replace(cfg["site"], root)
     already_linked = (f'./{slug}/"' in index and f'./{offline}"' not in index and
                       all(f"({root}{name})" in readme for name in (slug + "/", offline)))
@@ -438,8 +492,12 @@ def sync_tree(directory, origin, cfg, trip, page, flat, requested, dry_run=False
     if prep_pair:
         already_linked = already_linked and f'./{prepare}"' in index and all(
             f"({root}{p})" in readme for p in (prepare, backup))
+    if library:
+        already_linked = (f'./{slug}/"' in index and f'./{prepare}"' not in index and
+                          all(not changed and f"](./{source})" in readme
+                              for source, _, changed, _ in versions.values()))
     if not (already_linked and stable and page == read(main) and flat == read(offline)):
-        index, readme = catalogs(index, readme, root, slug, stamp, trip, bool(prep_pair))
+        index, readme = catalogs(index, readme, root, slug, stamp, trip, bool(prep_pair), library=library)
     files = {main: page, offline: flat, "index.html": index, "README.md": readme}
     if prep_pair:
         files.update({prepare: prep_pair[0], backup: prep_pair[1]})

@@ -79,6 +79,32 @@ class PublicationTests(unittest.TestCase):
             pages.check_pair(page, pair(city="另一座城")[2])
         self.assertEqual(pages.check_pair(page, flat)["city"], "成都")
 
+    def test_multiformat_library_preserves_both_sites_and_pdf_snapshots(self):
+        cfg = dict(CFG, visibility="private", cloudflare={"project":"example"})
+        slug = "20270405-chengdu"
+        home = "https://example.pages.dev/"
+        index = "<body><footer></footer></body>"
+        readme = pages.LIBRARY + "\n| 2027-03-01 | older | keep |\n"
+        versions = {"": (slug+"/offline_flat.html", slug+"/guide.pdf", False, True),
+                    "prepare.html": (slug+"/prepare_offline.html", slug+"/prepare.pdf", True, False)}
+        def update():
+            return pages.catalogs(index, readme, home, slug, "", pair()[0], True,
+                                  library=(cfg, versions))
+        index, readme = update()
+        self.assertNotIn("prepare.html", index)
+        self.assertEqual(readme.count(home), 2)
+        self.assertEqual(readme.count(cfg["site"]), 2)
+        self.assertIn("[PDF](./"+slug+"/guide.pdf)", readme)
+        self.assertIn("[HTML](./"+slug+"/prepare_offline.html)", readme)
+        self.assertNotIn("prepare.pdf", readme)
+        self.assertTrue(readme.endswith("older | keep |\n"))
+        self.assertEqual((index, readme), update())
+        versions[""] = (slug+"/offline_flat.html", slug+"/guide.pdf", True, True)
+        index, readme = update()
+        self.assertEqual(readme.count("[上版 PDF]"), 1)
+        self.assertEqual(readme.count("2027-04-05"), 2)
+        self.assertEqual(readme.count("行前准备"), 1)
+
     def test_samples_and_archives_are_not_publishable(self):
         for trip in (dict(trip_id="test-a"), dict(demo=True), dict(private=True),
                      dict(assumptions=["仅供测试"]), json.loads((ROOT/"examples/chengdu-2026-09-18.json").read_text())):
