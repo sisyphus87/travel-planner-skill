@@ -157,6 +157,7 @@ test('street map fallback and AMap numbered stops work through generated itinera
   const box = page.locator('#map');
   await box.getByRole('status').filter({hasText: /在线地图暂不可用/}).waitFor();
   assert.equal(await box.getAttribute('data-provider'), 'offline');
+  assert.ok(await box.locator('[data-map-switch]').isHidden());
   assert.equal(await box.locator('[data-map-stop]').count(), 4);
   assert.ok(!requested.includes('webapi.amap.com'));
   await box.locator('[data-map-stop="2"]').click();
@@ -179,6 +180,10 @@ test('street map fallback and AMap numbered stops work through generated itinera
   assert.deepEqual(await marks.allTextContents(), ['1', '2', '住']);
   assert.equal(requested.filter(host => host === 'webapi.amap.com').length, 1);
   await page.waitForFunction(() => document.querySelectorAll('.map-shifted').length >= 2);
+  const swap = box.locator('[data-map-switch]');
+  assert.equal(await swap.count(), 1);
+  assert.equal(await box.locator('.map-footer > [data-map-switch]').count(), 1);
+  assert.equal(await box.locator('.map-provider [data-map-switch], .map-privacy').count(), 0);
   for (const width of [320, 390, 412, 1280]) {
     await page.setViewportSize({width, height: 850});
     // Wait for ResizeObserver and the scheduled marker layout, not the previous viewport's offsets.
@@ -188,7 +193,12 @@ test('street map fallback and AMap numbered stops work through generated itinera
       const dots = [...document.querySelectorAll('#map .map-dot')].map(e=>e.getBoundingClientRect()).filter(r=>r.width);
       const scale = document.querySelector('#map .amap-scalecontrol').getBoundingClientRect();
       const overlap = (a,b)=>a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom;
-      return dots.length===3 && dots.every((r,i)=>!overlap(r,scale) && dots.slice(i+1).every(p=>!overlap(r,p))) &&
+      const swap = document.querySelector('#map [data-map-switch]');
+      const button = swap.getBoundingClientRect(), link = document.querySelector('#map [data-map-go]').getBoundingClientRect();
+      const style = getComputedStyle(swap), triangle = getComputedStyle(swap,'::before');
+      return button.height >= 24 && button.right <= innerWidth && !overlap(button,link) &&
+        style.borderTopWidth === '0px' && parseFloat(triangle.borderLeftWidth)>0 &&
+        triangle.borderLeftColor === style.color && dots.length===3 && dots.every((r,i)=>!overlap(r,scale) && dots.slice(i+1).every(p=>!overlap(r,p))) &&
         document.documentElement.scrollWidth<=innerWidth+1;
     });
   }
@@ -199,7 +209,6 @@ test('street map fallback and AMap numbered stops work through generated itinera
   assert.deepEqual(await page.evaluate(() => window.fixtureMap.centers.at(-1)), [105.05, 31.65]);
 
   assert.equal(await box.locator('.map-settings,[data-map-settings]').count(), 0);
-  const swap = box.locator('[data-map-switch]');
   assert.equal(await swap.innerText(), '切换到 OpenStreetMap');
   const destination = await box.locator('[data-map-go]').getAttribute('href');
   // Both stylesheet sources fail while the script loads. The selected stop and a way back to AMap must survive failure.
@@ -215,6 +224,7 @@ test('street map fallback and AMap numbered stops work through generated itinera
   await swap.press('Enter');
   await page.locator('#map[data-provider=osm]').waitFor();
   assert.equal(await swap.innerText(), '切换到高德地图');
+  assert.equal(await box.locator('.map-footer > [data-map-switch]').count(), 1);
   assert.ok(requested.includes('unpkg.com'));
   assert.equal(servedScripts, loadedScripts);
   assert.ok(await swap.evaluate(button => button === document.activeElement));

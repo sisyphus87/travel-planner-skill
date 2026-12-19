@@ -296,7 +296,6 @@
         const allowSetup = !amapSite && (location.protocol === 'file:' || location.hash === '#map-setup');
         box.innerHTML = `<div class="map-layout">
           <div><div class="map-provider"><strong data-map-brand>行程站点</strong><div>
-            <button type="button" class="map-action" data-map-switch hidden>切换到 OpenStreetMap</button>
             <button type="button" class="map-action" data-map-fit hidden>看全程</button>
             <button type="button" class="map-action" data-map-retry hidden>重试</button>
           </div></div><div class="map-canvas" role="region" aria-label="当天行程地图" hidden></div>
@@ -308,9 +307,7 @@
               aria-label="${esc(`查看 ${stop.time} 第 ${stop.idx} 站 ${stop.name} 的行程`)}">${esc(stop.time)} ↓</button>`}
           </li>`).join('')}</ol></div>
           <div class="map-footer"><a data-map-go target="_blank" rel="noopener noreferrer" hidden></a>
-          <details class="map-privacy"><summary>高德服务与隐私</summary>
-            <p>地图和区县天气使用高德软件有限公司的高德地图 JavaScript API。加载时会向高德发送网络地址、浏览器信息和行程站点坐标或区县代码，用于显示底图和查询天气。路书不申请设备定位。<a href="https://lbs.amap.com/pages/privacy/" target="_blank" rel="noopener noreferrer">高德地图开放平台隐私权政策 ↗</a></p>
-          </details>
+          <button type="button" data-map-switch hidden>切换到 OpenStreetMap</button>
           ${allowSetup ? `<details class="map-settings"><summary>本机高德凭据</summary>
             <form class="map-key-form">
               <p>使用高德 Web 端 JS API Key，保存在当前浏览器。安全密钥如需填写，仅保存在此标签页会话。</p>

@@ -31,8 +31,25 @@
     .map-status { margin: 8px 0; color: var(--fg-muted); }
     .map-footer { margin-top: 10px; align-items: start; }
     .map-footer a, .map-settings summary { color: var(--accent); }
-    .map-privacy[open], .map-settings[open] { width: 100%; }
-    .map-privacy summary, .map-settings summary { cursor: pointer; }
+    .map-footer [data-map-switch] {
+      display: inline-flex;
+      align-items: center;
+      gap: .5em;
+      margin: -6px 0 -6px auto;
+      padding: 6px 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .map-footer [data-map-switch]::before {
+      content: '';
+      border-block: .34em solid transparent;
+      border-left: .6em solid currentColor;
+    }
+    .map-settings[open] { width: 100%; }
+    .map-settings summary { cursor: pointer; }
     .map-settings label { display: grid; gap: 4px; }
     .map-settings input {
       width: 100%;
